@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+jarvis/node_modules/
+server/node_modules/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Build files
+dist/
+jarvis/dist/
+build/
+
+# Mac files
+.DS_Store
+
+# Logs
+*.log
+
+# IDE
+.vscode/
