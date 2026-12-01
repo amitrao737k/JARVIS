@@ -1,21 +1,542 @@
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 
-export default function ParticleField({ state = 'idle' }) {
+// [HUD-POLISH]: Unified Full-Screen 3D Particle Dot Engine (Glass Orb removed)
+// Large ~1.95x spatial radius + widened camera framing + 28 morphing formations + Dark/Light high-contrast palettes.
+
+const COUNT = 3500
+const FORMATION_SCALE = 1.92
+
+// Deterministic pseudo-random helper for reproducible 3D formations
+function seeded(i, salt = 1) {
+  const x = Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453
+  return x - Math.floor(x)
+}
+
+function generateShapePositions(shapeId) {
+  const out = new Float32Array(COUNT * 3)
+
+  for (let i = 0; i < COUNT; i++) {
+    const i3 = i * 3
+    const u = seeded(i, 1)
+    const v = seeded(i, 2)
+    const w = seeded(i, 3)
+    const t = (i / COUNT) * Math.PI * 2
+    let x
+    let y
+    let z
+
+    switch (shapeId) {
+      case 'humanoid': {
+        if (i < COUNT * 0.42) {
+          const phi = Math.acos(2 * u - 1)
+          const theta = v * Math.PI * 2
+          const r = 0.72 + w * 0.08
+          x = r * 0.82 * Math.sin(phi) * Math.cos(theta)
+          y = 0.85 + r * 1.05 * Math.cos(phi)
+          z = r * 0.88 * Math.sin(phi) * Math.sin(theta)
+        } else if (i < COUNT * 0.52) {
+          const theta = u * Math.PI * 2
+          const r = 0.28 + w * 0.06
+          x = r * Math.cos(theta)
+          y = 0.05 + (v - 0.5) * 0.45
+          z = r * Math.sin(theta)
+        } else {
+          const side = (u - 0.5) * 3.0
+          const chestDepth = (v - 0.5) * 1.05
+          const arch = -0.35 * (side * side) * 0.38
+          x = side
+          y = -0.22 + arch - w * 1.15
+          z = chestDepth * (1 - Math.abs(side) * 0.25)
+        }
+        break
+      }
+
+      case 'brain': {
+        const hemi = i % 2 === 0 ? 1 : -1
+        const phi = Math.acos(2 * u - 1)
+        const theta = v * Math.PI * 2
+        const fold = 1 + 0.14 * Math.sin(phi * 10) * Math.cos(theta * 8)
+        const r = (0.85 + w * 0.35) * fold
+        x = hemi * (0.28 + Math.abs(Math.sin(phi) * Math.cos(theta)) * 0.92 * r)
+        y = r * 0.88 * Math.cos(phi)
+        z = r * 1.18 * Math.sin(phi) * Math.sin(theta)
+        break
+      }
+
+      case 'eye': {
+        if (i < COUNT * 0.28) {
+          const a = u * Math.PI * 2
+          const r = Math.sqrt(v) * 0.45
+          x = r * Math.cos(a)
+          y = r * Math.sin(a)
+          z = 0.35 + (1 - r) * 0.15
+        } else if (i < COUNT * 0.65) {
+          const a = u * Math.PI * 2
+          const r = 0.48 + v * 0.72
+          x = r * Math.cos(a)
+          y = r * Math.sin(a)
+          z = 0.2 + Math.sin(a * 24) * 0.04
+        } else {
+          const a = (u - 0.5) * Math.PI
+          const lid = i % 2 === 0 ? 1 : -1
+          x = Math.sin(a) * 2.1
+          y = lid * Math.cos(a) * (0.95 + w * 0.18)
+          z = (v - 0.5) * 0.45
+        }
+        break
+      }
+
+      case 'hand': {
+        if (i < COUNT * 0.36) {
+          x = (u - 0.5) * 1.45
+          y = -0.55 + (v - 0.5) * 1.35
+          z = (w - 0.5) * 0.32
+        } else {
+          const fingerIdx = i % 5
+          const fingerX = [-0.85, -0.45, -0.05, 0.35, 0.72][fingerIdx]
+          const fingerLen = [0.95, 1.35, 1.5, 1.38, 1.08][fingerIdx]
+          const baseY = fingerIdx === 0 ? -0.35 : 0.15
+          const angle = fingerIdx === 0 ? -0.42 : (fingerIdx - 2) * 0.08
+          const lenPos = u * fingerLen
+          const rad = (v - 0.5) * 0.18
+          x = fingerX + Math.sin(angle) * lenPos + rad
+          y = baseY + Math.cos(angle) * lenPos
+          z = (w - 0.5) * 0.22
+        }
+        break
+      }
+
+      case 'dna': {
+        const strand = i % 10 < 8 ? (i % 2 === 0 ? 1 : -1) : 0
+        const height = (u - 0.5) * 3.8
+        const angle = height * 2.2
+        if (strand !== 0) {
+          x = Math.cos(angle + (strand === -1 ? Math.PI : 0)) * 0.95 + (v - 0.5) * 0.12
+          y = height
+          z = Math.sin(angle + (strand === -1 ? Math.PI : 0)) * 0.95 + (w - 0.5) * 0.12
+        } else {
+          const stepY = Math.round((u - 0.5) * 16) * 0.23
+          const stepA = stepY * 2.2
+          const span = (v - 0.5) * 1.9
+          x = Math.cos(stepA) * span
+          y = stepY
+          z = Math.sin(stepA) * span
+        }
+        break
+      }
+
+      case 'heart': {
+        const a = u * Math.PI * 2
+        const fill = 0.45 + Math.pow(v, 0.4) * 0.65
+        const hx = 16 * Math.pow(Math.sin(a), 3)
+        const hy =
+          13 * Math.cos(a) -
+          5 * Math.cos(2 * a) -
+          2 * Math.cos(3 * a) -
+          Math.cos(4 * a)
+        x = (hx / 11) * fill
+        y = ((hy + 2) / 11) * fill
+        z = (w - 0.5) * 0.85 * (1 - (Math.abs(a - Math.PI) / Math.PI) * 0.4)
+        break
+      }
+
+      case 'arc_reactor': {
+        if (i < COUNT * 0.22) {
+          const phi = Math.acos(2 * u - 1)
+          const theta = v * Math.PI * 2
+          const r = 0.42 * Math.cbrt(w)
+          x = r * Math.sin(phi) * Math.cos(theta)
+          y = r * Math.sin(phi) * Math.sin(theta)
+          z = r * Math.cos(phi)
+        } else if (i < COUNT * 0.5) {
+          const seg = i % 3
+          const p0 = [
+            [0, -1.05],
+            [0.95, 0.65],
+            [-0.95, 0.65],
+          ][seg]
+          const p1 = [
+            [0.95, 0.65],
+            [-0.95, 0.65],
+            [0, -1.05],
+          ][seg]
+          x = p0[0] + (p1[0] - p0[0]) * u + (v - 0.5) * 0.08
+          y = p0[1] + (p1[1] - p0[1]) * u + (w - 0.5) * 0.08
+          z = (v - 0.5) * 0.16
+        } else {
+          const coil = i % 10
+          const baseA = (coil / 10) * Math.PI * 2 + (u - 0.5) * 0.34
+          const r = 1.45 + (v - 0.5) * 0.35
+          x = r * Math.cos(baseA)
+          y = r * Math.sin(baseA)
+          z = (w - 0.5) * 0.28
+        }
+        break
+      }
+
+      case 'gyroscope': {
+        const ring = i % 4
+        const a = u * Math.PI * 2
+        const r = 1.15 + ring * 0.22
+        if (ring === 0) {
+          x = r * Math.cos(a)
+          y = r * Math.sin(a)
+          z = (v - 0.5) * 0.1
+        } else if (ring === 1) {
+          x = r * Math.cos(a)
+          y = (v - 0.5) * 0.1
+          z = r * Math.sin(a)
+        } else if (ring === 2) {
+          x = (v - 0.5) * 0.1
+          y = r * Math.cos(a)
+          z = r * Math.sin(a)
+        } else {
+          const phi = Math.acos(2 * u - 1)
+          const cr = 0.45 * Math.cbrt(w)
+          x = cr * Math.sin(phi) * Math.cos(v * Math.PI * 2)
+          y = cr * Math.sin(phi) * Math.sin(v * Math.PI * 2)
+          z = cr * Math.cos(phi)
+        }
+        break
+      }
+
+      case 'atom': {
+        if (i < COUNT * 0.22) {
+          const phi = Math.acos(2 * u - 1)
+          const theta = v * Math.PI * 2
+          const r = 0.42 * Math.cbrt(w)
+          x = r * Math.sin(phi) * Math.cos(theta)
+          y = r * Math.sin(phi) * Math.sin(theta)
+          z = r * Math.cos(phi)
+        } else {
+          const orbit = i % 3
+          const a = u * Math.PI * 2
+          const ox = 1.85 * Math.cos(a)
+          const oy = 0.72 * Math.sin(a)
+          const rot = (orbit * Math.PI) / 3
+          x = ox * Math.cos(rot) - oy * Math.sin(rot)
+          y = ox * Math.sin(rot) + oy * Math.cos(rot)
+          z = 0.85 * Math.sin(a + orbit) + (v - 0.5) * 0.1
+        }
+        break
+      }
+
+      case 'globe': {
+        const lat = (Math.floor(u * 14) / 14 - 0.5) * Math.PI
+        const lon = v * Math.PI * 2
+        const r = 1.65 + (w - 0.5) * 0.05
+        if (i % 2 === 0) {
+          x = r * Math.cos(lat) * Math.cos(lon)
+          y = r * Math.sin(lat)
+          z = r * Math.cos(lat) * Math.sin(lon)
+        } else {
+          const mLon = (Math.floor(u * 18) / 18) * Math.PI * 2
+          const mLat = (v - 0.5) * Math.PI
+          x = r * Math.cos(mLat) * Math.cos(mLon)
+          y = r * Math.sin(mLat)
+          z = r * Math.cos(mLat) * Math.sin(mLon)
+        }
+        break
+      }
+
+      case 'satellite': {
+        if (i < COUNT * 0.3) {
+          const a = u * Math.PI * 2
+          const r = 0.48
+          x = (v - 0.5) * 0.9
+          y = r * Math.cos(a)
+          z = r * Math.sin(a)
+        } else {
+          const wing = i % 2 === 0 ? 1 : -1
+          x = wing * (0.7 + u * 1.55)
+          y = (v - 0.5) * 0.95
+          z = (w - 0.5) * 0.08
+        }
+        break
+      }
+
+      case 'shield': {
+        const sx = (u - 0.5) * 2.3
+        const sy = (v - 0.5) * 2.6
+        const taper = 1 - Math.max(0, -sy) * 0.42
+        x = sx * taper
+        y = sy
+        z = 0.35 - (x * x + y * y) * 0.08 + (w - 0.5) * 0.08
+        break
+      }
+
+      case 'prism': {
+        const face = i % 8
+        const sX = face & 1 ? 1 : -1
+        const sY = face & 2 ? 1 : -1
+        const sZ = face & 4 ? 1 : -1
+        let a1 = u
+        let a2 = v
+        if (a1 + a2 > 1) {
+          a1 = 1 - a1
+          a2 = 1 - a2
+        }
+        const a3 = 1 - a1 - a2
+        x = sX * a1 * 1.55
+        y = sY * a2 * 2.05
+        z = sZ * a3 * 1.55
+        break
+      }
+
+      case 'crown': {
+        const a = u * Math.PI * 2
+        const r = 1.45 + (w - 0.5) * 0.1
+        const peak = Math.max(0, Math.cos(a * 5)) * 1.15
+        x = r * Math.cos(a)
+        y = -0.6 + v * (0.65 + peak)
+        z = r * Math.sin(a)
+        break
+      }
+
+      case 'hourglass': {
+        const hy = (u - 0.5) * 3.2
+        const radius = 0.14 + Math.abs(hy) * 0.85
+        const a = v * Math.PI * 2
+        x = radius * Math.cos(a) * (0.85 + w * 0.15)
+        y = hy
+        z = radius * Math.sin(a) * (0.85 + w * 0.15)
+        break
+      }
+
+      case 'compass': {
+        if (i < COUNT * 0.45) {
+          const a = u * Math.PI * 2
+          const r = 1.75 + (v - 0.5) * 0.15
+          x = r * Math.cos(a)
+          y = r * Math.sin(a)
+          z = (w - 0.5) * 0.12
+        } else {
+          const point = i % 4
+          const dir = (point * Math.PI) / 2
+          const len = u * 1.55
+          const width = (1 - u) * 0.26 * (v - 0.5) * 2
+          x = Math.cos(dir) * len - Math.sin(dir) * width
+          y = Math.sin(dir) * len + Math.cos(dir) * width
+          z = (1 - u) * 0.25 * (w > 0.5 ? 1 : -1)
+        }
+        break
+      }
+
+      case 'soundwave': {
+        const row = (i % 7) - 3
+        const sx = (u - 0.5) * 4.8
+        const env = Math.exp(-sx * sx * 0.22)
+        x = sx
+        y = Math.sin(sx * 3.2 + row * 0.7) * 1.25 * env + (v - 0.5) * 0.12
+        z = row * 0.42 + (w - 0.5) * 0.12
+        break
+      }
+
+      case 'galaxy': {
+        const arm = i % 4
+        const dist = Math.pow(u, 0.75) * 2.6
+        const angle = dist * 2.3 + (arm * Math.PI) / 2 + (v - 0.5) * 0.45
+        x = Math.cos(angle) * dist
+        y = (w - 0.5) * (0.55 / (1 + dist))
+        z = Math.sin(angle) * dist
+        break
+      }
+
+      case 'saturn': {
+        if (i < COUNT * 0.45) {
+          const phi = Math.acos(2 * u - 1)
+          const theta = v * Math.PI * 2
+          const r = 1.05
+          x = r * Math.sin(phi) * Math.cos(theta)
+          y = r * Math.cos(phi)
+          z = r * Math.sin(phi) * Math.sin(theta)
+        } else {
+          const a = u * Math.PI * 2
+          const r = 1.45 + v * 1.15
+          const rx = r * Math.cos(a)
+          const rz = r * Math.sin(a)
+          x = rx
+          y = rz * 0.38
+          z = rz * 0.92
+        }
+        break
+      }
+
+      case 'torus_knot': {
+        const p = 3
+        const q = 2
+        const r = 1.25 + 0.48 * Math.cos(q * t)
+        x = r * Math.cos(p * t) + (u - 0.5) * 0.18
+        y = 0.65 * Math.sin(q * t) + (v - 0.5) * 0.18
+        z = r * Math.sin(p * t) + (w - 0.5) * 0.18
+        break
+      }
+
+      case 'tesseract': {
+        const edge = i % 32
+        const corners = []
+        for (let c = 0; c < 16; c++) {
+          const s = c & 8 ? 1.65 : 0.85
+          corners.push([
+            (c & 1 ? 1 : -1) * s,
+            (c & 2 ? 1 : -1) * s,
+            (c & 4 ? 1 : -1) * s,
+          ])
+        }
+        let cA
+        let cB
+        if (edge < 24) {
+          const cubeOffset = edge < 12 ? 0 : 8
+          const e = edge % 12
+          const pairs = [
+            [0, 1], [2, 3], [4, 5], [6, 7],
+            [0, 2], [1, 3], [4, 6], [5, 7],
+            [0, 4], [1, 5], [2, 6], [3, 7],
+          ]
+          cA = cubeOffset + pairs[e][0]
+          cB = cubeOffset + pairs[e][1]
+        } else {
+          cA = edge - 24
+          cB = cA + 8
+        }
+        const pA = corners[cA]
+        const pB = corners[cB]
+        x = pA[0] + (pB[0] - pA[0]) * u + (v - 0.5) * 0.05
+        y = pA[1] + (pB[1] - pA[1]) * u + (w - 0.5) * 0.05
+        z = pA[2] + (pB[2] - pA[2]) * u
+        break
+      }
+
+      case 'mobius': {
+        const a = u * Math.PI * 2
+        const strip = (v - 0.5) * 0.9
+        const r = 1.55 + strip * Math.cos(a / 2)
+        x = r * Math.cos(a)
+        y = strip * Math.sin(a / 2) * 1.4
+        z = r * Math.sin(a)
+        break
+      }
+
+      case 'vortex': {
+        const height = (u - 0.5) * 3.4
+        const radius = 0.25 + Math.pow((height + 1.7) / 3.4, 1.4) * 2.1
+        const angle = height * 4.5 + v * Math.PI * 2
+        x = radius * Math.cos(angle)
+        y = height
+        z = radius * Math.sin(angle)
+        break
+      }
+
+      case 'infinity': {
+        const denom = 1 + Math.sin(t) * Math.sin(t)
+        x = (2.2 * Math.cos(t)) / denom + (u - 0.5) * 0.16
+        y = (2.2 * Math.sin(t) * Math.cos(t)) / denom + (v - 0.5) * 0.16
+        z = 0.45 * Math.sin(t * 2) + (w - 0.5) * 0.16
+        break
+      }
+
+      case 'wave_grid': {
+        const col = i % 60
+        const row = Math.floor(i / 60)
+        x = (col / 60 - 0.5) * 5.2
+        z = (row / 58 - 0.5) * 4.8
+        y = Math.sin(x * 1.6) * Math.cos(z * 1.6) * 0.75 - 0.2
+        break
+      }
+
+      case 'phoenix': {
+        if (i < COUNT * 0.25) {
+          x = (u - 0.5) * 0.45
+          y = (v - 0.35) * 2.4
+          z = (w - 0.5) * 0.45
+        } else if (i < COUNT * 0.8) {
+          const wing = i % 2 === 0 ? 1 : -1
+          const span = u * 2.5
+          const sweep = Math.sin(u * Math.PI * 0.85) * 1.2
+          x = wing * span
+          y = sweep - u * 0.35 + (v - 0.5) * 0.45
+          z = -u * 0.55 + (w - 0.5) * 0.22
+        } else {
+          const plume = (i % 3) - 1
+          x = plume * u * 0.55 + (v - 0.5) * 0.15
+          y = -0.75 - u * 1.6
+          z = -u * 0.5
+        }
+        break
+      }
+
+      case 'supernova': {
+        const phi = Math.acos(2 * u - 1)
+        const theta = v * Math.PI * 2
+        const spike = Math.pow(Math.abs(Math.sin(phi * 6) * Math.cos(theta * 6)), 0.5)
+        const r = 0.4 + w * (1.2 + spike * 1.6)
+        x = r * Math.sin(phi) * Math.cos(theta)
+        y = r * Math.sin(phi) * Math.sin(theta)
+        z = r * Math.cos(phi)
+        break
+      }
+
+      case 'flock':
+      default: {
+        // [HUD-POLISH]: Wide full-screen ambient dust spanning the entire viewport
+        const g = (s1, s2, s3) => s1 + s2 + s3 - 1.5
+        const stray = u < 0.14 ? 1.85 : 1.15
+        x = g(u, v, w) * 6.2 * stray
+        y = g(v, w, u) * 3.2 * stray
+        z = Math.max(-9, Math.min(4.5, g(w, u, v) * 4.8 * stray))
+        break
+      }
+    }
+
+    // [HUD-POLISH]: Scale shaped formations up (~1.92x) so they fill the viewport boldly
+    const scale = shapeId === 'flock' ? 1.15 : FORMATION_SCALE
+    out[i3] = x * scale
+    out[i3 + 1] = y * scale
+    out[i3 + 2] = z * scale
+  }
+
+  return out
+}
+
+export default function ParticleField({
+  state = 'idle',
+  shape = 'auto',
+  autoShapeHint = null,
+  theme = 'dark',
+}) {
   const mountRef = useRef(null)
   const stateRef = useRef(state)
+  const shapeRef = useRef(shape)
+  const autoHintRef = useRef(autoShapeHint)
+  const themeRef = useRef(theme)
+
+  const targetShapeDataRef = useRef(generateShapePositions('flock'))
+  const currentActiveShapeRef = useRef('flock')
 
   useEffect(() => {
     stateRef.current = state
   }, [state])
 
   useEffect(() => {
-    const mount = mountRef.current
-    let width = mount.clientWidth
-    let height = mount.clientHeight
-    const isPhone = window.innerWidth < 640
+    shapeRef.current = shape
+  }, [shape])
 
-    // mouse position from -1 to 1
+  useEffect(() => {
+    autoHintRef.current = autoShapeHint
+  }, [autoShapeHint])
+
+  useEffect(() => {
+    themeRef.current = theme
+  }, [theme])
+
+  useEffect(() => {
+    const mount = mountRef.current
+    if (!mount) return undefined
+
+    let width = mount.clientWidth || window.innerWidth
+    let height = mount.clientHeight || window.innerHeight
+
     let mouseX = 0
     let mouseY = 0
     const onMove = (e) => {
@@ -24,153 +545,179 @@ export default function ParticleField({ state = 'idle' }) {
     }
     window.addEventListener('pointermove', onMove)
 
-    // the set, camera, renderer
     const scene = new THREE.Scene()
-    scene.fog = new THREE.Fog(0x020617, 12, 34)
-
-    const camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 100)
-    camera.position.set(0, 2.2, isPhone ? 12 : 9)
-    camera.lookAt(0, 1.8, 0)
+    // [HUD-POLISH]: Widened camera framing so large 3D formations fill the viewport edge-to-edge
+    const camera = new THREE.PerspectiveCamera(62, width / height, 0.1, 100)
+    camera.position.set(0, 0.15, width < 640 ? 9.6 : 7.0)
+    camera.lookAt(0, 0, 0)
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
     renderer.setSize(width, height)
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     mount.appendChild(renderer.domElement)
 
-    // [FULLSTACK-WIRE]: Removed floor GridHelper geometry so only the floating 3D particle flock remains
-
-    // soft round dot picture
+    // Crisp glowing radial sprite texture for 3D particle dots
     const dotCanvas = document.createElement('canvas')
     dotCanvas.width = dotCanvas.height = 64
     const ctx = dotCanvas.getContext('2d')
     const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
     grad.addColorStop(0, 'rgba(255,255,255,1)')
-    grad.addColorStop(0.4, 'rgba(255,255,255,0.5)')
+    grad.addColorStop(0.32, 'rgba(255,255,255,0.75)')
+    grad.addColorStop(0.7, 'rgba(255,255,255,0.18)')
     grad.addColorStop(1, 'rgba(255,255,255,0)')
     ctx.fillStyle = grad
     ctx.fillRect(0, 0, 64, 64)
     const dotTexture = new THREE.CanvasTexture(dotCanvas)
 
-    // the flock: fewer dots on phones
-    const COUNT = isPhone ? 2500 : 6000
-    const g = () => Math.random() + Math.random() + Math.random() - 1.5
+    const dotsGroup = new THREE.Group()
     const positions = new Float32Array(COUNT * 3)
-    for (let i = 0; i < COUNT; i++) {
-      const stray = Math.random() < 0.08 ? 1.8 : 1
-      positions[i * 3]     = g() * 4.5 * stray
-      positions[i * 3 + 1] = Math.max(-1.6, Math.min(2, g() * 1.6 * stray))
-      positions[i * 3 + 2] = Math.max(-12, Math.min(5, g() * 6 * stray))
-    }
-    const base = positions.slice()
+    positions.set(targetShapeDataRef.current)
 
-    const geometry = new THREE.BufferGeometry()
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-    const posAttr = geometry.attributes.position
+    const dotsGeo = new THREE.BufferGeometry()
+    dotsGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+    const posAttr = dotsGeo.attributes.position
 
-    const material = new THREE.PointsMaterial({
-      color: 0xff8a2a,
-      size: 0.07,
+    const dotsMat = new THREE.PointsMaterial({
+      color: 0xe5484d,
+      size: 0.11,
       map: dotTexture,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.94,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     })
+    const points = new THREE.Points(dotsGeo, dotsMat)
+    dotsGroup.add(points)
+    scene.add(dotsGroup)
 
-    const points = new THREE.Points(geometry, material)
-    points.position.y = 2.4
-    scene.add(points)
-
-    // resize
     const onResize = () => {
-      width = mount.clientWidth
-      height = mount.clientHeight
+      width = mount.clientWidth || window.innerWidth
+      height = mount.clientHeight || window.innerHeight
       camera.aspect = width / height
+      camera.position.z = width < 640 ? 9.6 : 7.0
       camera.updateProjectionMatrix()
       renderer.setSize(width, height)
     }
     window.addEventListener('resize', onResize)
 
-    // looks for each state
-    const looks = {
-      idle:      { color: 0xff8a2a, spread: 1.0, wind: 1.0, ripple: 0,    wave: 0,   spin: 0.0 },
-      listening: { color: 0x33ccff, spread: 0.8, wind: 0.5, ripple: 0.12, wave: 0,   spin: 0.1 },
-      thinking:  { color: 0xb066ff, spread: 0.6, wind: 0.4, ripple: 0,    wave: 0,   spin: 1.2 },
-      speaking:  { color: 0xffd84a, spread: 1.1, wind: 0.8, ripple: 0,    wave: 0.4, spin: 0.2 },
-      happy: { color: 0x7dffb2, spread: 1.15, wind: 0.9, ripple: 0,    wave: 0.5, spin: 0.3 },
-      alert: { color: 0xff4d4d, spread: 0.7,  wind: 0.6, ripple: 0.15, wave: 0.1, spin: 0.4 },      
+    const darkLooks = {
+      idle: { dot: 0xe5484d, spin: 0.14, spread: 1.0 },
+      listening: { dot: 0x38bdf8, spin: 0.25, spread: 1.06 },
+      thinking: { dot: 0xa855f7, spin: 0.85, spread: 0.94 },
+      speaking: { dot: 0xf59e0b, spin: 0.34, spread: 1.08 },
+      happy: { dot: 0x10b981, spin: 0.32, spread: 1.12 },
+      alert: { dot: 0xff4d4d, spin: 0.55, spread: 0.95 },
     }
-    const cur = { spread: 1, wind: 1, ripple: 0, wave: 0, spin: 0 }
-    const target = new THREE.Color()
 
-    // the loop
+    const lightLooks = {
+      idle: { dot: 0xc81e24, spin: 0.14, spread: 1.0 },
+      listening: { dot: 0x0369a1, spin: 0.25, spread: 1.06 },
+      thinking: { dot: 0x6d28d9, spin: 0.85, spread: 0.94 },
+      speaking: { dot: 0xb45309, spin: 0.34, spread: 1.08 },
+      happy: { dot: 0x047857, spin: 0.32, spread: 1.12 },
+      alert: { dot: 0xc81e24, spin: 0.55, spread: 0.95 },
+    }
+
+    const cur = { spin: 0.14, spread: 1.0 }
+    const targetDotCol = new THREE.Color()
+
     const clock = new THREE.Clock()
     let frame
     let spinAngle = 0
-    let bank = 0
+
+    // [HUD-POLISH]: Resolve Auto Chat Sync -> active keyword hint, mood state, or wide ambient flock
+    const resolveEffectiveShape = () => {
+      const requested = shapeRef.current
+      if (requested && requested !== 'auto') return requested
+      switch (stateRef.current) {
+        case 'listening':
+          return 'soundwave'
+        case 'thinking':
+          return autoHintRef.current || 'brain'
+        case 'speaking':
+          return autoHintRef.current || 'arc_reactor'
+        case 'happy':
+          return autoHintRef.current || 'supernova'
+        case 'alert':
+          return 'shield'
+        default:
+          return autoHintRef.current || 'flock'
+      }
+    }
 
     const animate = () => {
       const t = clock.getElapsedTime()
+      const isLight = themeRef.current === 'light'
+      const lookSet = isLight ? lightLooks : darkLooks
+      const look = lookSet[stateRef.current] || lookSet.idle
 
-      const look = looks[stateRef.current] || looks.idle
-      for (const k of ['spread', 'wind', 'ripple', 'wave', 'spin']) {
-        cur[k] += (look[k] - cur[k]) * 0.04
+      cur.spin += (look.spin - cur.spin) * 0.05
+      cur.spread += (look.spread - cur.spread) * 0.05
+
+      // [HUD-POLISH]: Switch blending & sprite crispness per Dark / Light theme
+      const desiredBlending = isLight ? THREE.NormalBlending : THREE.AdditiveBlending
+      if (dotsMat.blending !== desiredBlending) {
+        dotsMat.blending = desiredBlending
+        dotsMat.needsUpdate = true
       }
-      target.set(look.color)
-      material.color.lerp(target, 0.05)
+      dotsMat.size = isLight ? 0.12 : 0.108
+      dotsMat.opacity = isLight ? 0.92 : 0.95
 
-      const breathe = (1 + Math.sin(t * 0.5) * 0.12) * cur.spread
+      targetDotCol.set(look.dot)
+      dotsMat.color.lerp(targetDotCol, 0.06)
+
+      const nextShape = resolveEffectiveShape()
+      if (nextShape !== currentActiveShapeRef.current) {
+        currentActiveShapeRef.current = nextShape
+        targetShapeDataRef.current = generateShapePositions(nextShape)
+      }
+
+      const targets = targetShapeDataRef.current
+      const breathe = (1 + Math.sin(t * 0.85) * 0.045) * cur.spread
+      const isFlock = currentActiveShapeRef.current === 'flock'
 
       for (let i = 0; i < COUNT; i++) {
         const i3 = i * 3
-        const bx = base[i3]
-        const by = base[i3 + 1]
-        const bz = base[i3 + 2]
+        const driftAmp = isFlock ? 0.34 : 0.045
+        const driftX = Math.sin(t * 1.0 + i * 0.13) * driftAmp
+        const driftY = Math.cos(t * 1.2 + i * 0.17) * driftAmp
+        const driftZ = Math.sin(t * 0.85 + i * 0.19) * driftAmp
 
-        const wx = Math.sin(t * 0.5 + by * 1.3 + bz * 0.9) * 0.5 * cur.wind
-        const wy = Math.sin(t * 0.7 + bx * 1.1 + bz * 0.7) * 0.3 * cur.wind
-        const wz = Math.cos(t * 0.45 + bx * 0.8 + by * 1.2) * 0.5 * cur.wind
+        const tx = targets[i3] * breathe + driftX
+        const ty = targets[i3 + 1] * breathe + driftY
+        const tz = targets[i3 + 2] * breathe + driftZ
 
-        const dist = Math.sqrt(bx * bx + bz * bz)
-        const rip = 1 + Math.sin(t * 4 - dist * 2) * cur.ripple
-
-        posAttr.array[i3]     = bx * breathe * rip + wx + Math.sin(t * 1.7 + i) * 0.05
-        posAttr.array[i3 + 1] = by * breathe + wy + Math.sin(t * 6 + bx * 2) * cur.wave + Math.sin(t * 1.3 + i * 1.7) * 0.05
-        posAttr.array[i3 + 2] = bz * breathe * rip + wz + Math.cos(t * 1.5 + i * 0.9) * 0.05
+        posAttr.array[i3] += (tx - posAttr.array[i3]) * 0.065
+        posAttr.array[i3 + 1] += (ty - posAttr.array[i3 + 1]) * 0.065
+        posAttr.array[i3 + 2] += (tz - posAttr.array[i3 + 2]) * 0.065
       }
       posAttr.needsUpdate = true
 
-      const targetX = mouseX * 4 + Math.sin(t * 0.3) * 1.5
-      const targetY = 2.4 - mouseY * 0.8 + Math.sin(t * 0.5) * 0.2
-      const targetZ = Math.cos(t * 0.25) * 3
-      const dx = targetX - points.position.x
-
-      points.position.x += dx * 0.02
-      points.position.y += (targetY - points.position.y) * 0.03
-      points.position.z += (targetZ - points.position.z) * 0.02
-
-      points.rotation.z += (-dx * 0.12 - points.rotation.z) * 0.05
-      bank += (dx * 0.15 - bank) * 0.03
-      spinAngle += cur.spin * 0.01
-      points.rotation.y = bank + spinAngle
+      spinAngle += cur.spin * 0.011
+      dotsGroup.position.x += (mouseX * 0.85 - dotsGroup.position.x) * 0.04
+      dotsGroup.position.y += (-mouseY * 0.55 - dotsGroup.position.y) * 0.04
+      dotsGroup.rotation.y = spinAngle + mouseX * 0.35
+      dotsGroup.rotation.x += (mouseY * 0.22 - dotsGroup.rotation.x) * 0.04
 
       renderer.render(scene, camera)
       frame = requestAnimationFrame(animate)
     }
+
     animate()
 
-    // cleanup
     return () => {
       cancelAnimationFrame(frame)
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('resize', onResize)
-      mount.removeChild(renderer.domElement)
-      geometry.dispose()
-      material.dispose()
+      if (renderer.domElement.parentNode === mount) {
+        mount.removeChild(renderer.domElement)
+      }
+      dotsGeo.dispose()
+      dotsMat.dispose()
       dotTexture.dispose()
       renderer.dispose()
     }
   }, [])
 
-  return <div ref={mountRef} className="h-full w-full" />
+  return <div ref={mountRef} className="fixed inset-0 w-screen h-screen pointer-events-none z-0" />
 }

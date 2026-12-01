@@ -2,8 +2,19 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
 import { AuthContext } from './useAuth';
 
+const THEME_STORAGE_KEY = 'jarvis_theme_v1';
+
+function getInitialTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    return saved === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
 const DEFAULT_PREFERENCES = {
-  theme: 'dark',
+  theme: getInitialTheme(),
   notifications: true,
   voice_enabled: true,
   language: 'en',
@@ -26,6 +37,20 @@ export function AuthProvider({ children }) {
   const [profile, setProfile] = useState(null);
   const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
   const [loading, setLoading] = useState(() => isSupabaseConfigured);
+
+  // [FINAL-HUD]: Synchronize theme class (.theme-light / .theme-dark) on <html> and persist locally
+  useEffect(() => {
+    const activeTheme = preferences?.theme === 'light' ? 'light' : 'dark';
+    const root = document.documentElement;
+    root.classList.remove('theme-light', 'theme-dark');
+    root.classList.add(activeTheme === 'light' ? 'theme-light' : 'theme-dark');
+    root.dataset.theme = activeTheme;
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, activeTheme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [preferences?.theme]);
 
   const loadUserRecords = useCallback(async (authUser) => {
     if (!supabase || !authUser) {
@@ -248,6 +273,11 @@ export function AuthProvider({ children }) {
     [user, preferences]
   );
 
+  const toggleTheme = useCallback(async () => {
+    const nextTheme = preferences?.theme === 'light' ? 'dark' : 'light';
+    return updatePreferences({ theme: nextTheme });
+  }, [preferences?.theme, updatePreferences]);
+
   const displayName =
     profile?.full_name ||
     user?.user_metadata?.full_name ||
@@ -282,6 +312,7 @@ export function AuthProvider({ children }) {
       signOut,
       updateProfile,
       updatePreferences,
+      toggleTheme,
     }),
     [
       session,
@@ -296,6 +327,7 @@ export function AuthProvider({ children }) {
       signOut,
       updateProfile,
       updatePreferences,
+      toggleTheme,
     ]
   );
 

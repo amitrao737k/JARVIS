@@ -1,11 +1,108 @@
 @import "tailwindcss";
 
+/* [FINAL-HUD]: Global White / Black theme system with CSS variables and glassmorphism tokens */
+:root,
+html.theme-dark {
+  --jarvis-canvas: #080808;
+  --jarvis-glass: rgba(20, 20, 20, 0.75);
+  --jarvis-glass-strong: rgba(16, 16, 16, 0.88);
+  --jarvis-border: rgba(255, 255, 255, 0.1);
+  --jarvis-text: #f5f5f5;
+  --jarvis-text-muted: #a3a3a3;
+  color-scheme: dark;
+}
+
+html.theme-light {
+  --jarvis-canvas: #f5f5f7;
+  --jarvis-glass: rgba(255, 255, 255, 0.82);
+  --jarvis-glass-strong: rgba(255, 255, 255, 0.94);
+  --jarvis-border: rgba(17, 17, 17, 0.1);
+  --jarvis-text: #111111;
+  --jarvis-text-muted: #52525b;
+  color-scheme: light;
+}
+
 body {
-  @apply bg-slate-950 text-slate-100 antialiased;
-  background-image:
-    radial-gradient(ellipse 80% 50% at 50% 0%, rgba(90, 110, 255, 0.14), transparent 70%),
-    radial-gradient(ellipse 60% 40% at 50% 100%, rgba(255, 138, 42, 0.08), transparent 70%);
+  background-color: var(--jarvis-canvas);
+  color: var(--jarvis-text);
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.35s ease, color 0.35s ease;
   background-attachment: fixed;
+}
+
+html.theme-dark body {
+  background-image:
+    radial-gradient(ellipse 75% 45% at 50% 0%, rgba(229, 72, 77, 0.08), transparent 70%),
+    radial-gradient(ellipse 60% 45% at 50% 100%, rgba(56, 189, 248, 0.06), transparent 70%);
+}
+
+html.theme-light body {
+  background-image:
+    radial-gradient(ellipse 75% 45% at 50% 0%, rgba(236, 72, 153, 0.08), transparent 70%),
+    radial-gradient(ellipse 65% 45% at 50% 100%, rgba(14, 165, 233, 0.08), transparent 70%);
+}
+
+/* [FINAL-HUD]: Let global 3D ParticleField shine cleanly behind secondary pages */
+main.bg-\[\#080808\] {
+  background-color: transparent !important;
+}
+
+/* [FINAL-HUD]: Clean White Theme surface & typography adaptation across all existing pages/cards */
+html.theme-light .bg-\[\#141414\],
+html.theme-light .bg-\[\#141414\]\/75 {
+  background-color: rgba(255, 255, 255, 0.84) !important;
+  backdrop-filter: blur(16px);
+}
+
+html.theme-light .bg-\[\#101010\],
+html.theme-light .bg-\[\#181818\],
+html.theme-light .bg-\[\#0a0a0a\] {
+  background-color: rgba(244, 244, 247, 0.9) !important;
+}
+
+html.theme-light .bg-black\/35,
+html.theme-light .bg-black\/25 {
+  background-color: rgba(255, 255, 255, 0.84) !important;
+}
+
+html.theme-light .bg-white\/5 {
+  background-color: rgba(17, 17, 17, 0.05) !important;
+}
+
+html.theme-light .bg-white\/10 {
+  background-color: rgba(17, 17, 17, 0.08) !important;
+}
+
+html.theme-light .text-\[\#F5F5F5\],
+html.theme-light .text-\[\#E5E5E5\],
+html.theme-light .text-\[\#CCCCCC\],
+html.theme-light .text-\[\#D4D4D4\] {
+  color: #111111 !important;
+}
+
+html.theme-light .text-\[\#A3A3A3\],
+html.theme-light .text-\[\#737373\] {
+  color: #52525b !important;
+}
+
+html.theme-light .border-\[\#292929\],
+html.theme-light .border-\[\#242424\],
+html.theme-light .border-\[\#383838\],
+html.theme-light .border-white\/10 {
+  border-color: rgba(17, 17, 17, 0.12) !important;
+}
+
+html.theme-light .placeholder-\[\#737373\]::placeholder {
+  color: #71717a !important;
+}
+
+html.theme-light .hover\:text-white:hover {
+  color: #111111 !important;
+}
+
+html.theme-light .bg-\[\#E5484D\],
+html.theme-light .bg-\[\#E5484D\]:hover {
+  color: #ffffff !important;
 }
 
 @keyframes holo-in {
@@ -20,3 +117,10 @@ body {
   to   { opacity: 1; transform: scale(1); }
 }
 .animate-fade-in { animation: fade-in 0.18s ease-out both; }
+
+/* [FINAL-HUD]: Subtle floating animation for Stage 1 parallax HUD cards */
+@keyframes float-slow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+.animate-float-slow { animation: float-slow 5.5s ease-in-out infinite; }

@@ -223,3 +223,41 @@ create policy "Users can delete own api keys"
   on public.user_api_keys for delete
   using (auth.uid() = user_id);
 ```
+
+---
+
+## Two-Stage Cinematic Workspace, Dual 3D Engine & White/Black Theme (`// [FINAL-HUD]:`)
+
+1. **Global Switchable 3D Centerpiece (`App.jsx`, `ParticleField.jsx`, `constants/shapes.js`)**
+   - `<ParticleField />` is mounted globally (`fixed inset-0 w-screen h-screen pointer-events-none z-0`) across all routes.
+   - **Glass Orb (`visualMode: 'orb'`)**: Custom Fresnel & iridescent refraction shader sphere with inner plasma core, specular highlights, and soft floor halo that pulses smoothly with assistant mood/voice states.
+   - **28 Morphing 3D Particle Formations (`visualMode: 'dots'`, 3,500 dots)**: Morphs seamlessly across `flock`, `humanoid`, `brain`, `eye`, `hand`, `dna`, `heart`, `arc_reactor`, `gyroscope`, `atom`, `globe`, `satellite`, `shield`, `prism`, `crown`, `hourglass`, `compass`, `soundwave`, `galaxy`, `saturn`, `torus_knot`, `tesseract`, `mobius`, `vortex`, `infinity`, `wave_grid`, `phoenix`, and `supernova`. Supports manual selection or automatic mood/keyword syncing (`weather` → `globe`, `movie` → `prism`, `code` → `tesseract`).
+   - **White & Black Theme Contrast**: Dark theme renders `THREE.AdditiveBlending` luminous dots and rim-lit dark glass; White theme switches dots to `THREE.NormalBlending` high-contrast saturated tones and gives the Orb vivid pink/cyan/violet internal refraction + drop shadow halo.
+
+2. **Global White / Black Theme (`AuthContext.jsx`, `index.css`, `Navbar.jsx`, `PreferencesSection.jsx`)**
+   - Applies `.theme-dark` (`#080808`) or `.theme-light` (`#F5F5F7`) on `document.documentElement`, synced via `localStorage` (`jarvis_theme_v1`) and Supabase `user_preferences.theme`, with a quick Sun/Moon toggle in `Navbar.jsx`.
+
+3. **Two-Stage Home (`Home.jsx`, `Sections.jsx`)**
+   - **Stage 1 (`!aiMode`)**: Full-viewport editorial hero with scroll-driven `window.scrollY` parallax preview HUD cards, centered **Start AI Mode** button, and 3 scroll-animated showcase sections below the fold.
+   - **Stage 2 (`aiMode === true`)**: `h-screen overflow-hidden` pure AI workspace with a slim **2nd Sub-Header Bar** (Live Status, Glass Orb / 3D Dots toggle, 28-Shape selector, Voice+Chat / Voice-Only, Session Log, Loop, New Chat, Exit AI Mode).
+
+4. **Non-Overlapping Spatial Layout (`ChatBox.jsx`, `HoloPanel.jsx`)**
+   - **Centered Bottom Command Dock (`ChatBox.jsx`)**: Anchored at bottom-center with quick-prompt suggestion pills, sleek `"Ask me anything..."` input card, Voice/Language/Log action row, and a collapsible Conversation + *"What's Done So Far"* timeline drawer.
+   - **Left & Right Spatial Wings (`HoloPanel.jsx`)**: Distributes up to 6 cards across `left-5` and `right-5` peripheral wings (`top-28 bottom-44`) on desktop (`lg+`) and a compact rail above the dock on mobile/tablet—never overlapping the center 3D centerpiece or the bottom Command Dock.
+
+---
+
+## UI & 3D Particle Refinement (`// [HUD-POLISH]:`)
+
+1. **Unified Full-Screen 3D Particle Engine (`ParticleField.jsx`, `constants/shapes.js`)**
+   - Removed the Glass Orb shader sphere and all `visualMode` toggles; the 3D particle dot field (3,500 crisp glowing sprites) is now the sole centerpiece.
+   - Scaled formations up (`~1.92x`) and widened camera framing (`FOV 62`, closer camera depth) so shapes span the viewport boldly edge-to-edge while preserving `THREE.AdditiveBlending` (Dark) and `THREE.NormalBlending` (Light) contrast.
+   - Default shape is `'auto'` (**Auto • Chat Sync**), starting in a wide ambient `flock` and automatically morphing based on prompt + AI reply keywords and mood (`prism`/`crown` for cinema, `globe` for weather, `tesseract`/`arc_reactor` for code/tech, `saturn`/`galaxy`/`atom` for space/science, `dna`/`heart`/`humanoid` for biology/health, `brain`/`compass` for strategy, `soundwave` for voice, `shield`/`gyroscope` for alerts).
+
+2. **Global 3D Shape Switcher in Main Header (`Navbar.jsx`, `App.jsx`)**
+   - Lifted `selectedShape` (`'auto'` + 28 shapes) into `App.jsx` and added a sleek `✦ Shape: Auto` pill popover directly in `Navbar.jsx` next to the Sun/Moon theme toggle—usable on any page (`Home`, `History`, `Accounts`, `Login`, `Signup`).
+
+3. **Decluttered Controls, Wide Frosted Chat Dock & Light-Mode Contrast (`Home.jsx`, `ChatBox.jsx`)**
+   - Removed `Voice Only` toggle, `Preview: Switch to Glass Orb`, and the duplicate `Session Log` button from the 2nd Sub-Header Bar.
+   - Widened the centered bottom Command Dock (`max-w-4xl`) with ultra-sleek frosted glass (`bg-[#0a0a0a]/45` Dark / `bg-white/60` Light, `backdrop-blur-2xl`) and a single `Log (N)` button for the Conversation + *"What's Done So Far"* drawer.
+   - Fixed Light-Theme contrast on the 4 Stage 1 perimeter parallax cards (`bg-white/85`, `text-neutral-900`, `text-neutral-600`) and paired **Start AI Mode** with **Explore Features ↓**.

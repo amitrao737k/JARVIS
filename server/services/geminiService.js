@@ -87,7 +87,22 @@ function normalize(raw) {
   return { reply, mood, panels }
 }
 
-// [UPGRADE-2]: Low-latency multi-turn Gemini execution with capped history (last 6-8 turns)
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+function isOverloadOrRateLimit(err) {
+  const status = err?.status ?? err?.code
+  if (status === 503 || status === 429) return true
+  const msg = String(err?.message || '').toUpperCase()
+  return (
+    msg.includes('503') ||
+    msg.includes('429') ||
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('HIGH DEMAND') ||
+    msg.includes('RESOURCE_EXHAUSTED')
+  )
+}
+
+// [UPGRADE-2]: Low-latency multi-turn Gemini execution with capped history (last 6-8 turns) and automatic 503/429 retry + model failover
 export async function askGemini(message, history = []) {
   if (!process.env.GEMINI_API_KEY) {
     throw new Error('GEMINI_API_KEY is missing in .env')
@@ -128,16 +143,63 @@ export async function askGemini(message, history = []) {
     })
   }
 
-  // [UPGRADE-2]: Use fastest low-latency flash model (defaults to gemini-2.5-flash)
-  const response = await ai.models.generateContent({
-    model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
-    contents,
-    config: {
-      systemInstruction: SYSTEM_PROMPT,
-      responseMimeType: 'application/json',
-      responseSchema,
-    },
-  })
+  const config = {
+    systemInstruction: SYSTEM_PROMPT,
+    responseMimeType: 'application/json',
+    responseSchema,
+  }
+
+  const modelChain = [
+    ...new Set(
+      [process.env.GEMINI_MODEL || 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'].filter(Boolean)
+    ),
+  ]
+
+  const callModel = (model) =>
+    ai.models.generateContent({
+      model,
+      contents,
+      config,
+    })
+
+  let response
+  let lastError
+
+  for (let i = 0; i < modelChain.length; i++) {
+    const model = modelChain[i]
+    try {
+      response = await callModel(model)
+      break
+    } catch (err) {
+      lastError = err
+      if (!isOverloadOrRateLimit(err)) {
+        throw err
+      }
+
+      // Retry primary model once after 800ms on 503/429 before failing over
+      if (i === 0) {
+        console.warn(`Gemini model ${model} returned ${err.status || '503/429'}; retrying once in 800ms...`)
+        await delay(800)
+        try {
+          response = await callModel(model)
+          break
+        } catch (retryErr) {
+          lastError = retryErr
+          if (!isOverloadOrRateLimit(retryErr)) {
+            throw retryErr
+          }
+        }
+      }
+
+      if (i < modelChain.length - 1) {
+        console.warn(`Gemini model ${model} unavailable; failing over to ${modelChain[i + 1]}...`)
+      }
+    }
+  }
+
+  if (!response) {
+    throw lastError
+  }
 
   let raw
   try {

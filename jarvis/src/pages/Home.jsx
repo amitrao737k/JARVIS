@@ -1,26 +1,24 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import ParticleField from '../component/ParticleField';
 import ChatBox from '../component/ChatBox';
 import HoloPanel from '../component/HoloPanel';
 import Sections from '../component/Sections';
 import { voiceService } from '../services/voiceService';
 import { historyService } from '../services/historyService';
+import { getShapeLabel } from '../constants/shapes';
 
-const glowColor = {
-  idle: 'bg-orange-500/10',
-  listening: 'bg-cyan-400/15',
-  thinking: 'bg-purple-500/10',
-  speaking: 'bg-amber-400/10',
-  happy: 'bg-emerald-400/10',
-  alert: 'bg-red-500/15',
-};
-
-// [FULLSTACK-WIRE]: Home wired to AuthContext user/preferences, cloud/local restoration, and voice preferences
+// [HUD-POLISH]: Two-Stage Home — Stage 1 Scroll Editorial Landing (Light-mode contrast fixed) -> Stage 2 Clean AI Workspace
 export default function Home({
   isLoggedIn = false,
   user = null,
-  preferences = { language: 'en', voice_enabled: true, save_history: true },
+  preferences = { theme: 'dark', language: 'en', voice_enabled: true, save_history: true },
+  aiMode = false,
+  setAiMode,
+  assistantState = 'idle',
+  setAssistantState,
+  selectedShape = 'auto',
+  autoShapeHint = null,
+  setAutoShapeHint,
 }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -30,17 +28,14 @@ export default function Home({
     const targetId = location.state?.conversationId;
     return targetId ? historyService.getConversationById(targetId) : null;
   });
-  const [state, setState] = useState('idle');
-  const [started, setStarted] = useState(() =>
-    Boolean(location.state?.conversation || location.state?.conversationId)
-  );
   const [panels, setPanels] = useState(() => restoredConversation?.cards || []);
-  const [operatingMode, setOperatingMode] = useState('voice-chat');
   const [continuousMode, setContinuousMode] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
-  const [latestCaption, setLatestCaption] = useState('');
   const [pendingPrompt, setPendingPrompt] = useState('');
-  const titleRef = useRef(null);
+
+  const parallaxLeftRef = useRef(null);
+  const parallaxRightRef = useRef(null);
+  const heroTitleRef = useRef(null);
   const greetingSpokenRef = useRef(false);
   const chatBoxRef = useRef(null);
 
@@ -48,8 +43,9 @@ export default function Home({
   const voiceEnabled = preferences?.voice_enabled ?? true;
   const saveHistory = preferences?.save_history ?? true;
   const preferredLanguage = preferences?.language || 'en';
+  const isLight = preferences?.theme === 'light';
 
-  // [FULLSTACK-WIRE]: Clear router location.state (and fetch from Supabase if only conversationId was passed)
+  // Restore saved conversation from History navigation
   useEffect(() => {
     const targetId = location.state?.conversationId;
     const passedConv = location.state?.conversation;
@@ -61,26 +57,35 @@ export default function Home({
         .then((conv) => {
           if (conv) {
             setRestoredConversation(conv);
-            setStarted(true);
+            setAiMode?.(true);
             setPanels(conv.cards || []);
           }
         });
+    } else if (passedConv) {
+      setAiMode?.(true);
     }
     navigate('/', { replace: true, state: null });
-  }, [location.state, navigate, userScopeId, isLoggedIn]);
+  }, [location.state, navigate, userScopeId, isLoggedIn, setAiMode]);
 
-  // Parallax on scroll
+  // Stage 1 Scroll Parallax for hero headline and perimeter preview cards
   useEffect(() => {
+    if (aiMode) return undefined;
     const onScroll = () => {
       const y = window.scrollY;
-      if (titleRef.current) {
-        titleRef.current.style.opacity = Math.max(0, 1 - y / 350);
-        titleRef.current.style.transform = `translateY(${y * 0.3}px)`;
+      if (heroTitleRef.current) {
+        heroTitleRef.current.style.opacity = Math.max(0, 1 - y / 420);
+        heroTitleRef.current.style.transform = `translateY(${y * 0.22}px)`;
+      }
+      if (parallaxLeftRef.current) {
+        parallaxLeftRef.current.style.transform = `translateY(${-y * 0.18}px)`;
+      }
+      if (parallaxRightRef.current) {
+        parallaxRightRef.current.style.transform = `translateY(${y * 0.14}px)`;
       }
     };
-    window.addEventListener('scroll', onScroll);
+    window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+  }, [aiMode]);
 
   const triggerGreeting = async () => {
     if (greetingSpokenRef.current) return;
@@ -90,47 +95,50 @@ export default function Home({
       ? `Good day, ${user.name}. All systems are standing by. How may I assist you today?`
       : `Hello. I am JARVIS, made by amit rao. your personal AI assistant. You can converse with me as a guest, or sign in to access your saved records.`;
 
-    setLatestCaption(greetingText);
-
     if (!voiceEnabled) {
       greetingSpokenRef.current = true;
-      setState('idle');
+      setAssistantState?.('idle');
       return;
     }
 
-    setState('speaking');
+    setAssistantState?.('speaking');
 
     await voiceService.speak({
       text: greetingText,
       preferredLang: preferredLanguage,
       onStart: () => {
         greetingSpokenRef.current = true;
-        setState('speaking');
+        setAssistantState?.('speaking');
       },
-      onEnd: () => setState('idle'),
-      onCancel: () => setState('idle'),
+      onEnd: () => setAssistantState?.('idle'),
+      onCancel: () => setAssistantState?.('idle'),
       onError: () => {
         greetingSpokenRef.current = false;
-        setState('idle');
+        setAssistantState?.('idle');
         setAutoplayBlocked(true);
-      }
+      },
     });
   };
 
-  const handleStart = async () => {
-    setStarted(true);
+  // Transition Stage 1 -> Stage 2 AI Workspace
+  const handleStartAiMode = async () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setAiMode?.(true);
     await voiceService.unlockAudio();
     triggerGreeting();
   };
 
-  const handleConsoleClose = useCallback(() => {
-    setStarted(false);
+  // Exit Stage 2 AI Workspace back to Stage 1 Editorial Landing
+  const handleExitAiMode = useCallback(() => {
+    voiceService.stopListening();
+    voiceService.stopSpeaking();
+    setAiMode?.(false);
     setPanels([]);
     setRestoredConversation(null);
-    setLatestCaption('');
     setPendingPrompt('');
-    setState('idle');
-  }, []);
+    setAutoShapeHint?.(null);
+    setAssistantState?.('idle');
+  }, [setAiMode, setAutoShapeHint, setAssistantState]);
 
   const handleFollowUp = (prompt) => {
     if (chatBoxRef.current?.sendPrompt) {
@@ -142,12 +150,12 @@ export default function Home({
     if (!prompt) return;
     window.scrollTo({ top: 0, behavior: 'smooth' });
     await voiceService.unlockAudio();
-    if (started && chatBoxRef.current?.sendPrompt) {
+    if (aiMode && chatBoxRef.current?.sendPrompt) {
       chatBoxRef.current.sendPrompt(prompt);
     } else {
       greetingSpokenRef.current = true;
       setPendingPrompt(prompt);
-      setStarted(true);
+      setAiMode?.(true);
     }
   };
 
@@ -155,135 +163,288 @@ export default function Home({
     setPendingPrompt('');
   }, []);
 
-  const statusLabel = state === 'happy' || state === 'alert' ? `speaking • ${state}` : state;
+  const handleScrollToFeatures = () => {
+    const target = document.getElementById('features-showcase');
+    target?.scrollIntoView({ behavior: 'smooth' });
+  };
 
-  return (
-    <div className="flex-1 bg-[#080808] text-[#F5F5F5] font-sans">
-      <main className="relative flex min-h-[88vh] flex-col items-center justify-between overflow-hidden py-8">
+  const statusLabel =
+    assistantState === 'happy' || assistantState === 'alert'
+      ? `speaking • ${assistantState}`
+      : assistantState;
+
+  // [HUD-POLISH]: Active detected formation label for the 2nd Sub-Header badge
+  const resolvedAutoShapeId =
+    assistantState === 'listening'
+      ? 'soundwave'
+      : assistantState === 'thinking'
+      ? autoShapeHint || 'brain'
+      : assistantState === 'speaking'
+      ? autoShapeHint || 'arc_reactor'
+      : assistantState === 'happy'
+      ? autoShapeHint || 'supernova'
+      : assistantState === 'alert'
+      ? 'shield'
+      : autoShapeHint || 'flock';
+
+  const formationBadge =
+    selectedShape === 'auto'
+      ? `Auto → ${getShapeLabel(resolvedAutoShapeId)}`
+      : getShapeLabel(selectedShape);
+
+  // =========================================================================
+  // STAGE 2: PURE AI WORKSPACE (Decluttered 2nd Sub-Header + Spatial Wings + Wide Frosted Dock)
+  // =========================================================================
+  if (aiMode) {
+    return (
+      <div className="relative h-[calc(100vh-3.6rem)] w-full overflow-hidden font-sans">
         
-        {/* Layer 1: Three.js ambient aura */}
-        <div
-          className={`absolute left-1/2 top-[38%] h-[26rem] w-[44rem] max-w-full -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl transition-colors duration-1000 ${glowColor[state]}`}
-        />
+        {/* [HUD-POLISH]: Decluttered 2nd Slim Glass Sub-Header Bar */}
+        <div className="relative z-30 mx-auto max-w-7xl px-4 pt-3">
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border backdrop-blur-xl px-4 py-2 shadow-lg ${
+              isLight
+                ? 'border-black/10 bg-white/75 text-neutral-900'
+                : 'border-white/15 bg-[#0a0a0a]/55 text-[#F5F5F5]'
+            }`}
+          >
+            {/* Left: Live Status Indicator + Active 3D Formation Badge */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#101010] border border-[#292929] text-[10px] font-mono uppercase tracking-wider text-[#F5F5F5]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#E5484D] animate-pulse" />
+                <span>{statusLabel}</span>
+              </div>
 
-        {/* Layer 2: PROTECTED THREE.JS PARTICLE CANVAS */}
-        <div className="absolute inset-0 pointer-events-none">
-          <ParticleField state={state} />
-        </div>
+              <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#101010] border border-[#292929] text-[11px] text-[#A3A3A3]">
+                <span className="text-[#E5484D]">✦</span>
+                <span className="font-mono text-[10px] uppercase tracking-wider">Formation:</span>
+                <span className="font-semibold text-[#F5F5F5]">{formationBadge}</span>
+              </div>
+            </div>
 
-        {/* Mode Selector & Status Ribbon */}
-        <div className="relative z-20 flex items-center gap-3 px-4">
-          <div className="flex items-center gap-1 bg-[#101010] border border-[#292929] rounded-full p-1 text-xs">
-            <button
-              type="button"
-              onClick={() => setOperatingMode('voice-chat')}
-              className={`px-3 py-1 rounded-full font-medium transition-colors ${
-                operatingMode === 'voice-chat'
-                  ? 'bg-[#141414] text-[#F5F5F5] border border-[#383838]'
-                  : 'text-[#737373] hover:text-[#A3A3A3]'
-              }`}
-            >
-              Voice + Chat
-            </button>
-            <button
-              type="button"
-              onClick={() => setOperatingMode('voice-only')}
-              className={`px-3 py-1 rounded-full font-medium transition-colors ${
-                operatingMode === 'voice-only'
-                  ? 'bg-[#141414] text-[#F5F5F5] border border-[#383838]'
-                  : 'text-[#737373] hover:text-[#A3A3A3]'
-              }`}
-            >
-              Voice Only
-            </button>
-          </div>
-
-          <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#101010] border border-[#292929] text-[11px] text-[#A3A3A3]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#E5484D] animate-pulse"></span>
-            <span className="uppercase tracking-wider font-mono">{statusLabel}</span>
-          </div>
-        </div>
-
-        {/* Desktop Side Bento HUD */}
-        <div className="absolute bottom-10 right-4 top-24 z-20 hidden w-[27rem] overflow-y-auto lg:block lg:right-6 xl:right-8 xl:w-[32rem]">
-          <HoloPanel panels={panels} onFollowUp={handleFollowUp} />
-        </div>
-
-        {/* Layer 4: Title & Subtitle */}
-        <div ref={titleRef} className="relative z-10 px-4 text-center mt-4">
-          <h1 className="text-3xl font-semibold tracking-tight sm:text-5xl text-[#F5F5F5]">
-            {isLoggedIn && user?.name ? `Welcome, ${user.name}` : "Hello, I'm JARVIS"}
-          </h1>
-          <p className="mt-2 text-xs text-[#A3A3A3] sm:text-sm tracking-wide">
-            {isLoggedIn
-              ? 'Authorized Intelligence Console • Systems Online'
-              : 'Guest Mode Active • Sign in to save dialogues'}
-          </p>
-
-          {/* Autoplay Unblock Banner */}
-          {autoplayBlocked && (
-            <div className="mt-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#2A1415] border border-[#5A2326] text-xs text-[#F05B60]">
-              <span>Audio autoplay blocked by browser policy.</span>
+            {/* Right: Loop, New Chat, Exit AI Mode (No Voice-Only or Duplicate Session Log) */}
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                onClick={triggerGreeting}
-                className="underline font-semibold hover:text-white"
+                title="Auto-listen after JARVIS speaks"
+                onClick={() => setContinuousMode((prev) => !prev)}
+                className={`px-3 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                  continuousMode
+                    ? 'bg-[#E5484D]/20 text-[#E5484D] border-[#E5484D]/50'
+                    : 'bg-[#101010] text-[#A3A3A3] border-[#292929] hover:text-[#F5F5F5]'
+                }`}
               >
+                {continuousMode ? 'Loop: On' : 'Loop: Off'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => chatBoxRef.current?.resetChat?.()}
+                className="px-3 py-1 rounded-full text-[11px] font-medium bg-[#101010] text-[#A3A3A3] border border-[#292929] hover:text-[#F5F5F5] transition-colors"
+              >
+                New Chat
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExitAiMode}
+                className="px-3.5 py-1 rounded-full text-[11px] font-semibold bg-[#E5484D] hover:bg-[#F05B60] text-white transition-colors shadow-sm"
+              >
+                Exit AI Mode
+              </button>
+            </div>
+          </div>
+
+          {autoplayBlocked && (
+            <div className="mt-2 mx-auto w-fit flex items-center gap-2 px-3 py-1 rounded-full bg-[#2A1415] border border-[#5A2326] text-[11px] text-[#F05B60]">
+              <span>Audio autoplay blocked by browser.</span>
+              <button type="button" onClick={triggerGreeting} className="underline font-semibold">
                 Enable Voice
               </button>
             </div>
           )}
         </div>
 
-        {/* Layer 5: Interactive Assistant Console */}
+        {/* Non-Overlapping Spatial Left & Right Wings */}
+        <HoloPanel panels={panels} onFollowUp={handleFollowUp} />
+
+        {/* Centered Wide Frosted Bottom Command Dock */}
+        <ChatBox
+          key={restoredConversation?.id || 'live'}
+          ref={chatBoxRef}
+          onState={setAssistantState}
+          onPanel={setPanels}
+          continuousMode={continuousMode}
+          initialConversation={restoredConversation}
+          pendingPrompt={pendingPrompt}
+          onPendingPromptHandled={handlePendingPromptHandled}
+          onShapeHint={setAutoShapeHint}
+          userId={userScopeId}
+          isLoggedIn={isLoggedIn}
+          saveHistory={saveHistory}
+          voiceEnabled={voiceEnabled}
+          preferredLanguage={preferredLanguage}
+          theme={isLight ? 'light' : 'dark'}
+        />
+      </div>
+    );
+  }
+
+  // [HUD-POLISH]: Explicit high-contrast surface classes for the 4 Stage 1 perimeter parallax cards
+  const parallaxCardClass = isLight
+    ? 'rounded-2xl border border-neutral-200/80 bg-white/85 backdrop-blur-xl p-4 shadow-lg'
+    : 'rounded-2xl border border-[#292929] bg-[#141414]/70 backdrop-blur-xl p-4 shadow-xl';
+
+  const parallaxTitleClass = isLight
+    ? 'text-xs font-semibold text-neutral-900 mt-1'
+    : 'text-xs font-semibold text-[#F5F5F5] mt-1';
+
+  const parallaxDescClass = isLight
+    ? 'text-[11px] text-neutral-600 mt-1 leading-relaxed'
+    : 'text-[11px] text-[#A3A3A3] mt-1 leading-relaxed';
+
+  // =========================================================================
+  // STAGE 1: SCROLL-DRIVEN EDITORIAL LANDING PAGE
+  // =========================================================================
+  return (
+    <div className="relative w-full font-sans">
+      
+      {/* Full-Viewport Hero with Perimeter Parallax HUD Previews */}
+      <section className="relative min-h-[calc(100vh-4rem)] flex flex-col items-center justify-center px-4 py-16 overflow-hidden">
+        
+        {/* Perimeter Floating HUD Cards (Left) */}
         <div
-          className={`relative z-20 flex w-full flex-col items-center gap-4 px-4 transition-[padding] duration-500 ${
-            panels.length > 0 ? 'lg:pr-[29rem] xl:pr-[34rem]' : ''
+          ref={parallaxLeftRef}
+          className="hidden lg:flex flex-col gap-4 absolute left-8 top-28 z-10 w-64 pointer-events-none"
+        >
+          <div className={`${parallaxCardClass} animate-float-slow`}>
+            <span className="text-[10px] font-mono uppercase tracking-wider text-[#E5484D] font-semibold">
+              Neural Voice
+            </span>
+            <p className={parallaxTitleClass}>
+              English • हिन्दी • Hinglish
+            </p>
+            <p className={parallaxDescClass}>
+              Script-aware Indian neural inflection with instant speech turn-taking.
+            </p>
+          </div>
+          <div className={`${parallaxCardClass} ml-6`}>
+            <span className={`text-[10px] font-mono uppercase tracking-wider font-semibold ${isLight ? 'text-sky-700' : 'text-cyan-400'}`}>
+              3D Spatial Core
+            </span>
+            <p className={parallaxTitleClass}>
+              28 Chat-Synced Formations
+            </p>
+          </div>
+        </div>
+
+        {/* Perimeter Floating HUD Cards (Right) */}
+        <div
+          ref={parallaxRightRef}
+          className="hidden lg:flex flex-col gap-4 absolute right-8 bottom-24 z-10 w-64 pointer-events-none"
+        >
+          <div className={`${parallaxCardClass} mr-6`}>
+            <span className={`text-[10px] font-mono uppercase tracking-wider font-semibold ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
+              Cloud Persistence
+            </span>
+            <p className={parallaxTitleClass}>
+              Supabase PostgreSQL + RLS
+            </p>
+          </div>
+          <div className={`${parallaxCardClass} animate-float-slow`}>
+            <span className={`text-[10px] font-mono uppercase tracking-wider font-semibold ${isLight ? 'text-amber-700' : 'text-amber-400'}`}>
+              Telemetry Cards
+            </span>
+            <p className={parallaxTitleClass}>
+              Non-Overlapping Wings
+            </p>
+            <p className={parallaxDescClass}>
+              Code blocks, cinema posters, weather &amp; interactive follow-ups.
+            </p>
+          </div>
+        </div>
+
+        {/* Center Hero Typography + Prominent START AI MODE Button */}
+        <div ref={heroTitleRef} className="relative z-20 max-w-3xl text-center">
+          <div
+            className={`inline-flex items-center gap-2 rounded-full border backdrop-blur-xl px-4 py-1.5 text-[11px] font-mono uppercase tracking-widest mb-6 ${
+              isLight
+                ? 'border-neutral-200/90 bg-white/85 text-neutral-700 shadow-sm'
+                : 'border-[#292929] bg-[#141414]/80 text-[#A3A3A3]'
+            }`}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-[#E5484D] animate-pulse" />
+            <span>
+              {isLoggedIn && user?.name
+                ? `Welcome, ${user.name} • Systems Online`
+                : 'Personal AI Assistant • Guest & Cloud Ready'}
+            </span>
+          </div>
+
+          <h1
+            className={`text-4xl sm:text-6xl md:text-7xl font-bold tracking-tight leading-[1.05] ${
+              isLight ? 'text-neutral-900' : 'text-[#F5F5F5]'
+            }`}
+          >
+            {isLoggedIn && user?.name ? (
+              <>
+                Welcome, <span className="text-[#E5484D]">{user.name}</span>
+              </>
+            ) : (
+              <>
+                JARVIS <span className="text-[#E5484D]">INTELLIGENCE</span>
+              </>
+            )}
+          </h1>
+
+          <p
+            className={`mt-5 text-sm sm:text-base max-w-xl mx-auto leading-relaxed ${
+              isLight ? 'text-neutral-600' : 'text-[#A3A3A3]'
+            }`}
+          >
+            A calm, voice-first intelligence workspace powered by Gemini, 28 context-driven 3D particle formations, and spatial adaptive telemetry.
+          </p>
+
+          {/* [HUD-POLISH]: Single bold START AI MODE CTA paired with high-contrast Explore Features scroll button */}
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={handleStartAiMode}
+              className="rounded-full bg-[#E5484D] hover:bg-[#F05B60] px-9 py-3.5 text-xs sm:text-sm font-semibold uppercase tracking-widest text-white shadow-[0_0_30px_rgba(229,72,77,0.4)] hover:scale-[1.02] transition-all cursor-pointer"
+            >
+              Start AI Mode
+            </button>
+
+            <button
+              type="button"
+              onClick={handleScrollToFeatures}
+              className={`rounded-full border backdrop-blur-xl px-6 py-3.5 text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+                isLight
+                  ? 'border-neutral-300 bg-white/85 text-neutral-900 hover:border-neutral-400 shadow-sm'
+                  : 'border-[#292929] bg-[#141414]/80 text-[#F5F5F5] hover:border-[#E5484D]/50'
+              }`}
+            >
+              Explore Features ↓
+            </button>
+          </div>
+        </div>
+
+        {/* Scroll Indicator */}
+        <div
+          className={`absolute bottom-6 left-1/2 -translate-x-1/2 text-[10px] font-mono uppercase tracking-widest ${
+            isLight ? 'text-neutral-500' : 'text-[#737373]'
           }`}
         >
-          {started ? (
-            <div className="flex w-full justify-center">
-              <ChatBox
-                key={restoredConversation?.id || 'live'}
-                ref={chatBoxRef}
-                onState={setState}
-                onClose={handleConsoleClose}
-                onPanel={setPanels}
-                operatingMode={operatingMode}
-                continuousMode={continuousMode}
-                onToggleContinuous={() => setContinuousMode(!continuousMode)}
-                onLatestUtterance={setLatestCaption}
-                latestCaption={latestCaption}
-                initialConversation={restoredConversation}
-                pendingPrompt={pendingPrompt}
-                onPendingPromptHandled={handlePendingPromptHandled}
-                userId={userScopeId}
-                isLoggedIn={isLoggedIn}
-                saveHistory={saveHistory}
-                voiceEnabled={voiceEnabled}
-                preferredLanguage={preferredLanguage}
-              />
-            </div>
-          ) : (
-            <button
-              onClick={handleStart}
-              className="rounded-full border border-[#292929] bg-[#141414] px-10 py-3 text-sm font-semibold tracking-wider text-[#F5F5F5] hover:border-[#E5484D] hover:shadow-[0_0_20px_rgba(229,72,77,0.25)] transition-all"
-            >
-              Initialize Assistant
-            </button>
-          )}
-
-          {/* Mobile & Tablet Results Panel */}
-          {panels.length > 0 && (
-            <div className="w-full max-w-2xl lg:hidden mt-2">
-              <HoloPanel panels={panels} onFollowUp={handleFollowUp} />
-            </div>
-          )}
+          Scroll to explore ↓
         </div>
-      </main>
+      </section>
 
-      {/* Supporting Lower Page */}
-      <Sections isLoggedIn={isLoggedIn} onSelectPrompt={handleQuickDirective} />
+      {/* Scroll Showcase Sections Below the Fold */}
+      <Sections
+        isLoggedIn={isLoggedIn}
+        onSelectPrompt={handleQuickDirective}
+        onStartAiMode={handleStartAiMode}
+      />
     </div>
   );
 }
