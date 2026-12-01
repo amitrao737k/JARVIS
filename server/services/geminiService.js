@@ -1,18 +1,30 @@
 import { GoogleGenAI, Type } from '@google/genai'
 
+// [UPGRADE-2]: Expanded categories for rich bento cards with distinct visual identities
 const MOODS = ['neutral', 'happy', 'alert']
-const CATEGORIES = ['general', 'movie', 'code', 'tip']
+const CATEGORIES = ['general', 'weather', 'news', 'movie', 'code', 'tip']
 
-const CARD_LABELS = { general: 'Info', movie: 'Movie', code: 'Code', tip: 'Tip' }
-const CARD_IMAGES = { general: null, movie: '/panels/movie.jpg', code: '/panels/code.jpg', tip: null }
+const CARD_LABELS = {
+  general: 'Info',
+  weather: 'Weather',
+  news: 'News',
+  movie: 'Cinema',
+  code: 'Code',
+  tip: 'Insight',
+}
 
-const SYSTEM_PROMPT = `You are Jarvis, a calm, helpful voice assistant.
-Always answer as JSON that matches the schema.
-- reply: one to three short sentences, because it is spoken aloud.
-- mood: "neutral" for normal answers, "happy" for good news or thanks, "alert" for warnings, errors or urgent things.
-- cards: 0 to 4 small cards that add useful detail beyond the reply, such as steps, options or recommendations. Use 0 cards for small talk and simple answers.
-- Never invent live data such as the weather, the time, prices or news. If asked for live data, say you cannot check it yet and add no card for it.`
+// [STABILITY-FIX]: Streamlined system prompt with explicit anti-hallucination guardrail for ungrounded live real-time data
+const SYSTEM_PROMPT = `You are JARVIS, an intelligent, calm personal AI assistant.
+Always return JSON matching the schema:
+- reply: 1 to 3 crisp, measured spoken sentences.
+- mood: "neutral" (normal/factual), "happy" (encouraging/positive), or "alert" (urgent/critical).
+- cards: 0 to 4 cards providing structured detail (steps, options, metrics, telemetry). Return 0 cards for casual chit-chat.
+- size: assign "full" for primary or complex cards, "half" for secondary cards.
+- metrics: short key telemetry (e.g., "Rating: 8.8/10", "v2.4.0", "Step 1 of 3").
+- url / imageUrl: only include verified URLs when certain, otherwise empty string.
+- Never invent live real-time data such as current weather, breaking news URLs, live stock prices, or exact current clock times when no live tool data was provided; clearly state that live tools are not yet connected and add no fabricated live card.`
 
+// [UPGRADE-2]: Structured schema defining rich card metadata for dynamic bento HUD
 const responseSchema = {
   type: Type.OBJECT,
   properties: {
@@ -24,52 +36,102 @@ const responseSchema = {
         type: Type.OBJECT,
         properties: {
           category: { type: Type.STRING, enum: CATEGORIES },
+          tag: { type: Type.STRING },
+          size: { type: Type.STRING, enum: ['full', 'half'] },
           title: { type: Type.STRING },
+          subtitle: { type: Type.STRING },
           text: { type: Type.STRING },
+          metrics: { type: Type.STRING },
+          url: { type: Type.STRING },
+          imageUrl: { type: Type.STRING },
         },
-        required: ['category', 'title', 'text'],
+        required: ['title', 'text'],
       },
     },
   },
   required: ['reply', 'mood', 'cards'],
 }
 
-// never trust what comes back: check the shape and fill in safe defaults
+// [UPGRADE-2]: Normalize and sanitize fields with safe defaults (avoiding broken local image links)
 function normalize(raw) {
   const reply =
     typeof raw?.reply === 'string' && raw.reply.trim()
       ? raw.reply.trim()
-      : 'Sorry, I could not think of an answer.'
+      : 'All diagnostic channels operational.'
 
   const mood = MOODS.includes(raw?.mood) ? raw.mood : 'neutral'
-
   const cards = Array.isArray(raw?.cards) ? raw.cards : []
+
   const panels = cards
     .filter((c) => c && typeof c.title === 'string' && typeof c.text === 'string')
     .slice(0, 4)
-    .map((c) => {
+    .map((c, i) => {
       const category = CATEGORIES.includes(c.category) ? c.category : 'general'
+      const tag = c.tag?.trim() || CARD_LABELS[category] || 'Info'
+      const size = c.size === 'full' || c.size === 'half' ? c.size : (i === 0 ? 'full' : 'half')
+
       return {
-        tag: CARD_LABELS[category],
+        id: `card-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+        category,
+        tag,
+        size,
         title: c.title.trim(),
+        subtitle: (typeof c.subtitle === 'string' ? c.subtitle.trim() : '') || '',
         text: c.text.trim(),
-        image: CARD_IMAGES[category],
+        metrics: (typeof c.metrics === 'string' ? c.metrics.trim() : '') || '',
+        url: (typeof c.url === 'string' && c.url.startsWith('http') ? c.url.trim() : '') || '',
+        imageUrl: (typeof c.imageUrl === 'string' && c.imageUrl.startsWith('http') ? c.imageUrl.trim() : '') || null,
       }
     })
 
   return { reply, mood, panels }
 }
 
-export async function askGemini(message) {
+// [UPGRADE-2]: Low-latency multi-turn Gemini execution with capped history (last 6-8 turns)
+export async function askGemini(message, history = []) {
   if (!process.env.GEMINI_API_KEY) {
     throw new Error('GEMINI_API_KEY is missing in .env')
   }
 
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
 
+  // [UPGRADE-2]: Cap history to last 8 turns to minimize token round-trip latency
+  const historySlice = Array.isArray(history) ? history.slice(-8) : []
+
+  let contents = []
+  if (historySlice.length > 0) {
+    const formatted = []
+    for (const turn of historySlice) {
+      if (!turn || typeof turn.text !== 'string' || !turn.text.trim()) continue
+      const role = turn.role === 'user' ? 'user' : 'model'
+      const text = turn.text.trim()
+
+      if (formatted.length > 0 && formatted[formatted.length - 1].role === role) {
+        formatted[formatted.length - 1].parts[0].text += `\n${text}`
+      } else {
+        formatted.push({ role, parts: [{ text }] })
+      }
+    }
+
+    const firstUserIndex = formatted.findIndex((item) => item.role === 'user')
+    if (firstUserIndex !== -1) {
+      contents = formatted.slice(firstUserIndex)
+    }
+  }
+
+  if (contents.length > 0 && contents[contents.length - 1].role === 'user') {
+    contents[contents.length - 1].parts[0].text += `\n${message}`
+  } else {
+    contents.push({
+      role: 'user',
+      parts: [{ text: message }],
+    })
+  }
+
+  // [UPGRADE-2]: Use fastest low-latency flash model (defaults to gemini-2.5-flash)
   const response = await ai.models.generateContent({
-    model: process.env.GEMINI_MODEL || 'gemini-3.5-flash',
-    contents: message,
+    model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+    contents,
     config: {
       systemInstruction: SYSTEM_PROMPT,
       responseMimeType: 'application/json',

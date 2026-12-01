@@ -37,10 +37,7 @@ export default function ParticleField({ state = 'idle' }) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     mount.appendChild(renderer.domElement)
 
-    // the floor
-    const floor = new THREE.GridHelper(20, 28, 0x3355aa, 0x1a2244)
-    floor.position.z = -4
-    scene.add(floor)
+    // [FULLSTACK-WIRE]: Removed floor GridHelper geometry so only the floating 3D particle flock remains
 
     // soft round dot picture
     const dotCanvas = document.createElement('canvas')
@@ -171,8 +168,6 @@ export default function ParticleField({ state = 'idle' }) {
       geometry.dispose()
       material.dispose()
       dotTexture.dispose()
-      floor.geometry.dispose()
-      floor.material.dispose()
       renderer.dispose()
     }
   }, [])

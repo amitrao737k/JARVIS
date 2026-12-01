@@ -1,16 +1,225 @@
-# React + Vite
+# JARVIS Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Personal AI Assistant web client built with React 19, Vite, Tailwind CSS v4, and Three.js.
 
-Currently, two official plugins are available:
+## Core Features
+- **Conversational AI**: Real-time integration with Google Gemini via secured backend proxy with multi-turn memory.
+- **Three.js Particle Flock**: 3D interactive particle flock with 6 synchronized mood states (`idle`, `listening`, `thinking`, `speaking`, `happy`, `alert`).
+- **Script-Aware Neural Voice**: Web Speech API integration with native Devanagari Hindi pronunciation and authentic Indian English/Hinglish neural male voices.
+- **Dynamic Bento Telemetry HUD**: Responsive 2-column asymmetric HUD rendering category-styled interactive cards (weather, news, media, code, insights).
+- **Persistent Real Conversation History**: Automatic session logging, auto-titling, search/sort, and instant dialogue restoration.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Development
 
-## React Compiler
+```bash
+# Install dependencies
+npm install
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+# Start Vite dev server
+npm run dev
 
-## Expanding the ESLint configuration
+# Production build
+npm run build
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+---
+
+## Architecture Upgrades: Real Storage, Bento HUD, Fast Latency & Calibrated Voice
+
+### 1. Storage Schema & Session Restoration (`historyService.js`)
+Conversations are persisted automatically in `localStorage` under `jarvis_chat_history_v1`.
+
+```typescript
+interface ConversationRecord {
+  id: string;             // 'conv-[timestamp]'
+  title: string;          // Auto-generated from first user prompt (capped at 42 chars)
+  preview: string;        // First 110 characters of the latest exchange
+  updatedAt: string;      // ISO 8601 timestamp
+  messages: Array<{ role: 'user' | 'jarvis'; text: string }>;
+  cards: CardPanel[];     // Associated telemetry cards
+  userId: string;         // 'guest' or authenticated user ID/email
+  messageCount: number;
+}
+```
+
+- **Scope Isolation**: Unauthenticated users are scoped to `'guest'`, displaying a local browser session notice. Authenticated users are scoped to `user.id || user.email`.
+- **Restoration Flow**: Clicking any conversation in [History.jsx](file:///Users/amitrao/Desktop/JARVIS/jarvis/src/pages/History.jsx) navigates to `Home.jsx` with `state: { conversationId }`. `Home.jsx` and `ChatBox.jsx` immediately mount the dialogue and restore telemetry cards into the HUD.
+- **Event Bus**: Dispatches `jarvis_history_updated` events so conversation lists update reactively across tabs and components without full page reloads.
+
+---
+
+### 2. Voice Engine Tuning (`voiceService.js`)
+- **Primary Voice Character**: Prioritizes natural, calm Indian/Hindi-accented voices (`Microsoft Madhur Online (Natural)`, `Microsoft Prabhat Online (Natural)`, `Google हिन्दी`, and Apple `Rishi`).
+- **Script-Aware Pronunciation**:
+  - **Devanagari Hindi** (`[\u0900-\u097F]`): Routed to `hi-IN` voices (`Madhur`, `Google हिन्दी`, `Hemant`) so Hindi script is pronounced natively and accurately.
+  - **Latin English & Hinglish**: Routed to `en-IN` Indian English voices (`Prabhat`, `Rishi`, `en-IN Natural`) so Romanized Hinglish ("*Aaj ka mausam kaisa hai...*") sounds natural and colloquial rather than phonetically broken.
+- **Cadence Calibration**: Tuned `rate = 0.98` and `pitch = 0.94` for crisp, natural pacing without sluggishness.
+- **Sentence Chunking & Pre-warming**: Breaks long utterances into sentence chunks at punctuation boundaries, bypassing the browser 15-second speech synthesis freeze bug, and pre-warms `speechSynthesis.getVoices()` on initialization.
+
+---
+
+### 3. Latency Optimizations & Fast Response Pipeline
+- **Low-Latency Gemini Model**: Configured `@google/genai` to use `gemini-2.5-flash` for high-throughput, low-latency generation.
+- **Capped History Payload**: Multi-turn history is capped to the last 8 turns (`history.slice(-8)`), keeping round-trip token overhead minimal.
+- **Zero-Delay Speech Pipeline**: In `ChatBox.jsx`, `voiceService.speak()` begins immediately when the response payload arrives from the backend without artificial typing delay blockers.
+
+---
+
+### 4. Dynamic Bento Multi-Card HUD Architecture
+- **Asymmetric Grid (`HoloPanel.jsx`)**: Renders cards in a responsive 2-column bento layout on desktop (`md:grid-cols-2`), positioned on the right without occluding the center 3D particle flock.
+- **Dynamic Visual Weights**:
+  - Primary or single cards span 2 columns (`col-span-2`).
+  - Secondary/compact cards sit side-by-side (`col-span-1`).
+- **Category-Specific Obsidian Identities (`AdaptiveResultCard.jsx`)**:
+  - **Weather**: Atmospheric tint, temperature telemetry, condition badge, humidity and wind stats.
+  - **News / Search**: Blue dispatch tint, source badge, live feed timestamp, external source link, and "Ask follow-up" button.
+  - **Cinema / Media**: Aspect-ratio poster visual with clean SVG/CSS geometric banner artwork (no broken `/panels/*.jpg` links), rating tags, and genre info.
+  - **Code / System**: Dark code container (`#0a0a0a`), syntax typography, and working **Copy Snippet** button with feedback toast.
+- **Card Interactivity**:
+  - **Expansion Modal**: Clicking any card opens a clean dark-mode modal with full telemetry details, source links, and code blocks.
+  - **Contextual Follow-up**: Clicking "Ask follow-up" directly dispatches a follow-up query (`"Tell me more about [Card Title]"`) straight into the active JARVIS console.
+
+---
+
+## Stability & Audit Fixes (`// [STABILITY-FIX]:`)
+
+1. **Voice Cancellation & `busy` Deadlock Prevention (`voiceService.js`, `ChatBox.jsx`)**
+   - Added `speechSessionId` and `onCancelCallback` in `voiceService.js` so interrupting speech via typing or console close clears `busy` cleanly instead of leaving input controls locked.
+   - Retained active `SpeechSynthesisUtterance` instances in `activeUtterances` until `onend`/`onerror` fires to prevent browser garbage collection mid-sentence, and added a 35ms yield guard when interrupting active browser synthesis.
+
+2. **Bento HUD Tag Lockout & Session Card Retention (`HoloPanel.jsx`, `ChatBox.jsx`)**
+   - Derived `activeTag` and `activeExpandedCard` in `HoloPanel.jsx` so switching to new card batches with different tags automatically resets to `'ALL'` and closes stale card modals.
+   - Updated `ChatBox.jsx` to retain and deduplicate session cards across turns (`id`/`title`) instead of wiping the HUD when a follow-up turn returns `cards: []`.
+
+3. **Console Close, Auth Scope & History Clear (`Home.jsx`, `App.jsx`, `Accounts.jsx`, `ChatHistorySection.jsx`)**
+   - Closing `ChatBox` (`handleConsoleClose`) now clears HUD `panels`, resets `restoredConversation` to `null`, clears `latestCaption`, and resets mood state to `'idle'`.
+   - Added stable `id` and `email` to `demoUser` in `App.jsx` and wired `Accounts` → `ChatHistorySection` "Clear All" to `historyService.clearHistory()`.
+
+4. **UI, CSS & Voice/Tool Guardrails (`Home.jsx`, `AdaptiveResultCard.jsx`, `Sections.jsx`, `index.css`, `geminiService.js`)**
+   - Shifted side-by-side `HoloPanel` layout to `lg+` (`1024px+`) so `md` tablets keep comfortable width for `ChatBox` with cards stacked underneath.
+   - Rendered live `latestCaption` inside Voice-Only mode, aligned `listening` ambient glow (`bg-cyan-400/15`) with `ParticleField.jsx`, and kept the status ribbon accurate while speaking during `happy`/`alert` moods.
+   - Added `@keyframes fade-in` / `.animate-fade-in` in `index.css`, restored the `clock` card renderer and `imageUrl` error fallback with dark text scrim in `AdaptiveResultCard.jsx`, and made `Sections.jsx` Quick Directives clickable.
+   - Added an `EN`/`HI` (`en-IN`/`hi-IN`) speech recognition toggle in `ChatBox.jsx`, safe content-type checking in `chatService.js`, anti-hallucination live-data guardrails in `geminiService.js`, and resolved all ESLint errors and backend unused imports.
+
+---
+
+## Full-Stack Supabase Setup & Database Schema (`// [FULLSTACK-WIRE]:`)
+
+### 1. Environment Setup
+1. Copy `jarvis/.env.example` to `jarvis/.env` and fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+2. Copy `server/.env.example` to `server/.env` and fill in `GEMINI_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (or `SUPABASE_ANON_KEY`), and `KEYS_ENCRYPTION_SECRET`.
+
+### 2. Supabase SQL Schema (Paste into Supabase SQL Editor)
+
+```sql
+-- 1. User Profiles
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  full_name text,
+  email text,
+  role text default 'Operator',
+  timezone text default 'Asia/Kolkata (IST)',
+  updated_at timestamptz default now()
+);
+
+alter table public.profiles enable row level security;
+
+create policy "Users can view own profile"
+  on public.profiles for select
+  using (auth.uid() = id);
+
+create policy "Users can insert own profile"
+  on public.profiles for insert
+  with check (auth.uid() = id);
+
+create policy "Users can update own profile"
+  on public.profiles for update
+  using (auth.uid() = id);
+
+-- 2. User Preferences
+create table if not exists public.user_preferences (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  theme text default 'dark',
+  notifications boolean default true,
+  voice_enabled boolean default true,
+  language text default 'en',
+  save_history boolean default true,
+  updated_at timestamptz default now()
+);
+
+alter table public.user_preferences enable row level security;
+
+create policy "Users can view own preferences"
+  on public.user_preferences for select
+  using (auth.uid() = user_id);
+
+create policy "Users can insert own preferences"
+  on public.user_preferences for insert
+  with check (auth.uid() = user_id);
+
+create policy "Users can update own preferences"
+  on public.user_preferences for update
+  using (auth.uid() = user_id);
+
+-- 3. Cloud Conversations & Cards
+create table if not exists public.conversations (
+  id text primary key,
+  user_id uuid references auth.users(id) on delete cascade not null,
+  title text not null,
+  preview text,
+  messages jsonb not null default '[]'::jsonb,
+  cards jsonb not null default '[]'::jsonb,
+  message_count int not null default 0,
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_conversations_user_updated
+  on public.conversations (user_id, updated_at desc);
+
+alter table public.conversations enable row level security;
+
+create policy "Users can view own conversations"
+  on public.conversations for select
+  using (auth.uid() = user_id);
+
+create policy "Users can insert own conversations"
+  on public.conversations for insert
+  with check (auth.uid() = user_id);
+
+create policy "Users can update own conversations"
+  on public.conversations for update
+  using (auth.uid() = user_id);
+
+create policy "Users can delete own conversations"
+  on public.conversations for delete
+  using (auth.uid() = user_id);
+
+-- 4. Encrypted User API Keys Vault
+create table if not exists public.user_api_keys (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users(id) on delete cascade not null,
+  provider text not null,
+  encrypted_key text not null,
+  key_hint text not null,
+  updated_at timestamptz not null default now(),
+  unique (user_id, provider)
+);
+
+alter table public.user_api_keys enable row level security;
+
+create policy "Users can view own api key hints"
+  on public.user_api_keys for select
+  using (auth.uid() = user_id);
+
+create policy "Users can insert own api keys"
+  on public.user_api_keys for insert
+  with check (auth.uid() = user_id);
+
+create policy "Users can update own api keys"
+  on public.user_api_keys for update
+  using (auth.uid() = user_id);
+
+create policy "Users can delete own api keys"
+  on public.user_api_keys for delete
+  using (auth.uid() = user_id);
+```

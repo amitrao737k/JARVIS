@@ -1,32 +1,81 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import JarvisLogo from '../component/JarvisLogo';
+import { useAuth } from '../context/useAuth';
+import { supabase } from '../lib/supabaseClient';
 
-export default function Login({ isLoggedIn, onDemoLogin }) {
+// [FULLSTACK-WIRE]: Real Supabase password sign-in with validation, loading state, and redirect
+export default function Login() {
+  const navigate = useNavigate();
+  const { signIn, isLoggedIn, isConfigured } = useAuth();
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [rememberMe, setRememberMe] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState({ text: '', isError: false });
 
-  const handleSubmit = (e) => {
+  useEffect(() => {
+    if (isLoggedIn) {
+      navigate('/', { replace: true });
+    }
+  }, [isLoggedIn, navigate]);
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setNotice({ text: '', isError: false });
 
     if (!email.trim() || !password.trim()) {
       setNotice({
-        text: 'Please provide both your account identifier and password.',
+        text: 'Please provide both your email address and password.',
         isError: true,
       });
       return;
     }
 
-    if (onDemoLogin) {
-      onDemoLogin();
-    } else {
+    setSubmitting(true);
+    try {
+      await signIn({ email: email.trim(), password });
+      navigate('/', { replace: true });
+    } catch (err) {
       setNotice({
-        text: 'Authentication requires backend service connection.',
+        text: err.message || 'Sign-in failed. Please verify your credentials.',
+        isError: true,
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    if (!isConfigured || !supabase) {
+      setNotice({
+        text: 'Configure Supabase environment variables first to use password reset.',
+        isError: true,
+      });
+      return;
+    }
+    if (!email.trim()) {
+      setNotice({
+        text: 'Enter your email address above first so we can send a reset link.',
+        isError: true,
+      });
+      return;
+    }
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/accounts`,
+      });
+      if (error) throw error;
+      setNotice({
+        text: `Password reset email sent to ${email.trim()}.`,
         isError: false,
+      });
+    } catch (err) {
+      setNotice({
+        text: err.message || 'Could not send reset email.',
+        isError: true,
       });
     }
   };
@@ -67,12 +116,7 @@ export default function Login({ isLoggedIn, onDemoLogin }) {
               </label>
               <button
                 type="button"
-                onClick={() =>
-                  setNotice({
-                    text: 'Password reset requires backend mailer configuration.',
-                    isError: false,
-                  })
-                }
+                onClick={handleForgotPassword}
                 className="text-[11px] text-[#737373] hover:text-[#A3A3A3] transition-colors"
               >
                 Forgot password?
@@ -124,15 +168,16 @@ export default function Login({ isLoggedIn, onDemoLogin }) {
 
           <button
             type="submit"
-            className="w-full py-2 px-4 rounded-lg bg-[#E5484D] hover:bg-[#F05B60] text-xs font-medium text-white transition-colors duration-200 shadow-sm mt-1"
+            disabled={submitting || !isConfigured}
+            className="w-full py-2 px-4 rounded-lg bg-[#E5484D] hover:bg-[#F05B60] text-xs font-medium text-white transition-colors duration-200 shadow-sm mt-1 disabled:opacity-50"
           >
-            Sign in
+            {submitting ? 'Signing in...' : 'Sign in'}
           </button>
         </form>
 
         <div className="mt-6 pt-5 border-t border-[#292929] text-center">
           <p className="text-xs text-[#737373]">
-            Don't have an account?{' '}
+            Don&apos;t have an account?{' '}
             <Link
               to="/Signup"
               className="text-[#F5F5F5] hover:text-white font-medium ml-1 transition-colors"

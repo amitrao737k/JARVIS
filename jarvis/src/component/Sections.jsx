@@ -1,4 +1,3 @@
-import React from 'react';
 import { Link } from 'react-router-dom';
 
 const quickCommands = [
@@ -15,7 +14,7 @@ const capabilities = [
   { title: 'Privacy Sandboxing', text: 'All voice synthesis operates locally or via secured backend proxies without client credential leaks.' },
 ];
 
-export default function Sections({ isLoggedIn = false }) {
+export default function Sections({ isLoggedIn = false, onSelectPrompt }) {
   return (
     <div className="mx-auto w-full max-w-5xl px-6 py-20 font-sans border-t border-[#292929] bg-[#080808]">
       
@@ -31,20 +30,23 @@ export default function Sections({ isLoggedIn = false }) {
           Select or speak any prompt to test multilingual capability and card generation.
         </p>
 
+        {/* [STABILITY-FIX]: Make Quick Directives cards interactive buttons that open JARVIS and send the chosen prompt */}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {quickCommands.map((cmd, idx) => (
-            <div
+            <button
               key={idx}
-              className="p-3.5 rounded-xl bg-[#141414] border border-[#292929] hover:border-[#383838] transition-colors"
+              type="button"
+              onClick={() => onSelectPrompt?.(cmd.prompt)}
+              className="text-left p-3.5 rounded-xl bg-[#141414] border border-[#292929] hover:border-[#E5484D]/50 hover:bg-[#181818] transition-colors cursor-pointer group"
             >
               <div className="flex items-center justify-between text-[10px] text-[#737373] mb-1.5">
-                <span className="uppercase font-mono">{cmd.category}</span>
+                <span className="uppercase font-mono group-hover:text-[#E5484D] transition-colors">{cmd.category}</span>
                 <span className="text-[#A3A3A3]">{cmd.lang}</span>
               </div>
               <p className="text-xs text-[#F5F5F5] font-medium leading-relaxed">
                 "{cmd.prompt}"
               </p>
-            </div>
+            </button>
           ))}
         </div>
       </div>

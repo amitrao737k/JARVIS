@@ -1,4 +1,4 @@
-import React from 'react';
+// [STABILITY-FIX]: Removed unused React default import for React 19 JSX runtime lint compliance
 
 export default function JarvisLogo({ className = "w-6 h-6" }) {
   return (

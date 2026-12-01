@@ -1,14 +1,16 @@
 import { askGemini } from '../services/geminiService.js'
 
 export const sendMessage = async (req, res) => {
-  const { message } = req.body
+  // [FLOW-FIX]: Extract message and optional conversation history from request body
+  const { message, history } = req.body
 
   if (typeof message !== 'string' || !message.trim()) {
     return res.status(400).json({ error: 'message is required' })
   }
 
   try {
-    const result = await askGemini(message.trim())
+    // [FLOW-FIX]: Pass conversation history to askGemini with backward-compatible array fallback
+    const result = await askGemini(message.trim(), Array.isArray(history) ? history : [])
     res.json(result)
   } catch (err) {
     console.error('Gemini error:', err.message)

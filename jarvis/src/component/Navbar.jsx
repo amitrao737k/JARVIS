@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+// [FULLSTACK-WIRE]: Navbar wired to real AuthContext signOut and dynamic user profile initials
+import { useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import JarvisLogo from './JarvisLogo';
 
 export default function Navbar({ isLoggedIn, user, onLogout }) {
   const [openMobileMenu, setOpenMobileMenu] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
 
   const links = [
     { name: 'Home', path: '/' },
@@ -13,9 +16,15 @@ export default function Navbar({ isLoggedIn, user, onLogout }) {
     { name: 'Account', path: '/accounts' },
   ];
 
-  const confirmLogout = () => {
-    setShowLogoutModal(false);
-    if (onLogout) onLogout();
+  const confirmLogout = async () => {
+    setSigningOut(true);
+    try {
+      if (onLogout) await onLogout();
+      setShowLogoutModal(false);
+      navigate('/Login');
+    } finally {
+      setSigningOut(false);
+    }
   };
 
   return (
@@ -67,7 +76,7 @@ export default function Navbar({ isLoggedIn, user, onLogout }) {
                   title="View Account"
                 >
                   <span className="flex items-center justify-center w-5 h-5 rounded-full bg-[#292929] text-[#F5F5F5] font-semibold text-[10px]">
-                    {user?.initials || 'AR'}
+                    {user?.initials || 'AI'}
                   </span>
                   <span className="hidden sm:inline font-medium text-xs text-[#A3A3A3]">
                     {user?.name || 'Agent'}
@@ -176,11 +185,11 @@ export default function Navbar({ isLoggedIn, user, onLogout }) {
             </div>
 
             <p className="text-xs text-[#A3A3A3] my-3 leading-relaxed">
-              Are you sure you want to end your current assistant session?
+              Are you sure you want to sign out of your JARVIS session?
             </p>
 
             <div className="p-3 mb-5 rounded-lg bg-[#101010] border border-[#292929] text-[11px] text-[#737373] leading-relaxed">
-              Frontend demonstration: Local interface session state will reset.
+              Your saved cloud records remain protected under your account.
             </div>
 
             <div className="flex items-center justify-end gap-2.5">
@@ -193,10 +202,11 @@ export default function Navbar({ isLoggedIn, user, onLogout }) {
               </button>
               <button
                 type="button"
+                disabled={signingOut}
                 onClick={confirmLogout}
-                className="px-4 py-1.5 text-xs font-medium bg-[#E5484D] hover:bg-[#F05B60] text-white rounded-lg transition-colors shadow-sm"
+                className="px-4 py-1.5 text-xs font-medium bg-[#E5484D] hover:bg-[#F05B60] text-white rounded-lg transition-colors shadow-sm disabled:opacity-50"
               >
-                Logout
+                {signingOut ? 'Signing out...' : 'Logout'}
               </button>
             </div>
           </div>

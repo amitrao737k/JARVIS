@@ -13,3 +13,10 @@ body {
   to   { opacity: 1; transform: none; }
 }
 .holo-in { animation: holo-in 0.5s ease-out both; }
+
+/* [STABILITY-FIX]: Define fade-in keyframe animation used by HoloPanel, Navbar, and History modals */
+@keyframes fade-in {
+  from { opacity: 0; transform: scale(0.98); }
+  to   { opacity: 1; transform: scale(1); }
+}
+.animate-fade-in { animation: fade-in 0.18s ease-out both; }

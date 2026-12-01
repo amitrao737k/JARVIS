@@ -1,17 +1,29 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import JarvisLogo from '../component/JarvisLogo';
+import { useAuth } from '../context/useAuth';
 
+// [FULLSTACK-WIRE]: Real Supabase registration with full_name metadata, validation, loading state, and redirect
 export default function Signup() {
+  const navigate = useNavigate();
+  const { signUp, isLoggedIn, isConfigured } = useAuth();
+
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState({ text: '', isError: false });
 
-  const handleSubmit = (e) => {
+  useEffect(() => {
+    if (isLoggedIn) {
+      navigate('/', { replace: true });
+    }
+  }, [isLoggedIn, navigate]);
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setNotice({ text: '', isError: false });
 
@@ -39,10 +51,30 @@ export default function Signup() {
       return;
     }
 
-    setNotice({
-      text: 'Registration verified. Backend database integration required to persist credentials.',
-      isError: false,
-    });
+    setSubmitting(true);
+    try {
+      const result = await signUp({
+        fullName: fullName.trim(),
+        email: email.trim(),
+        password,
+      });
+
+      if (result.needsEmailConfirmation) {
+        setNotice({
+          text: 'Account created. Please check your inbox to verify your email address before signing in.',
+          isError: false,
+        });
+      } else {
+        navigate('/', { replace: true });
+      }
+    } catch (err) {
+      setNotice({
+        text: err.message || 'Registration failed. Please try again.',
+        isError: true,
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -144,9 +176,10 @@ export default function Signup() {
 
           <button
             type="submit"
-            className="w-full py-2 px-4 rounded-lg bg-[#E5484D] hover:bg-[#F05B60] text-xs font-medium text-white transition-colors duration-200 shadow-sm mt-1"
+            disabled={submitting || !isConfigured}
+            className="w-full py-2 px-4 rounded-lg bg-[#E5484D] hover:bg-[#F05B60] text-xs font-medium text-white transition-colors duration-200 shadow-sm mt-1 disabled:opacity-50"
           >
-            Create account
+            {submitting ? 'Creating account...' : 'Create account'}
           </button>
         </form>
 
