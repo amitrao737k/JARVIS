@@ -1,23 +1,41 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import AdaptiveResultCard from './AdaptiveResultCard';
+import AdaptiveMediaFrame from './AdaptiveMediaFrame';
 
-// [FINAL-HUD]: Non-overlapping Left & Right Peripheral Spatial HUD Wings + Modal Drawer
+function getHostname(url = '') {
+  try {
+    return new URL(url).hostname.replace(/^www\./i, '');
+  } catch {
+    return 'web';
+  }
+}
+
+// [FINAL-HUD]: Non-overlapping Left & Right Peripheral Spatial HUD Wings
+// [CARD-READER]: Rich Intelligence Modal featuring full dual-layer hero photo, multi-paragraph article, and clickable live search sources
 export default function HoloPanel({ panels = [], onFollowUp }) {
   const [selectedTag, setSelectedTag] = useState('ALL');
   const [expandedCard, setExpandedCard] = useState(null);
 
-  if (!panels || panels.length === 0) return null;
-
-  const visibleCap = panels.slice(0, 6);
-  const tags = ['ALL', ...new Set(visibleCap.map((p) => p.tag).filter(Boolean))];
-
-  const activeTag = tags.some((t) => t.toUpperCase() === selectedTag.toUpperCase())
-    ? selectedTag
-    : 'ALL';
-
+  const visibleCap = Array.isArray(panels) ? panels.slice(0, 6) : [];
   const activeExpandedCard = expandedCard
     ? visibleCap.find((p) => (p.id && p.id === expandedCard.id) || p.title === expandedCard.title) || null
     : null;
+
+  useEffect(() => {
+    if (!activeExpandedCard) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setExpandedCard(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeExpandedCard]);
+
+  if (!panels || panels.length === 0) return null;
+
+  const tags = ['ALL', ...new Set(visibleCap.map((p) => p.tag).filter(Boolean))];
+  const activeTag = tags.some((t) => t.toUpperCase() === selectedTag.toUpperCase())
+    ? selectedTag
+    : 'ALL';
 
   const filteredPanels =
     activeTag === 'ALL'
@@ -65,6 +83,40 @@ export default function HoloPanel({ panels = [], onFollowUp }) {
       )}
     </div>
   );
+
+  // [CARD-READER]: Prepare article paragraphs, search sources, and Google Search fallback link for the expanded modal
+  const modalImageUrl = activeExpandedCard?.backdropUrl && activeExpandedCard?.category?.includes('movie')
+    ? activeExpandedCard.imageUrl || activeExpandedCard.backdropUrl
+    : activeExpandedCard?.imageUrl || activeExpandedCard?.backdropUrl || null;
+
+  const modalArticleText = activeExpandedCard?.article || activeExpandedCard?.text || '';
+  const modalParagraphs = modalArticleText
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const modalSources = (() => {
+    if (!activeExpandedCard) return [];
+    if (Array.isArray(activeExpandedCard.sources) && activeExpandedCard.sources.length > 0) {
+      return activeExpandedCard.sources;
+    }
+    if (activeExpandedCard.url) {
+      return [
+        {
+          title: activeExpandedCard.title || 'Primary Source',
+          url: activeExpandedCard.url,
+          snippet: activeExpandedCard.subtitle || activeExpandedCard.text || '',
+          sourceDomain: getHostname(activeExpandedCard.url),
+        },
+      ];
+    }
+    return [];
+  })();
+
+  const googleSearchHref = activeExpandedCard
+    ? activeExpandedCard.googleSearchUrl ||
+      `https://www.google.com/search?q=${encodeURIComponent(activeExpandedCard.title || 'JARVIS research')}`
+    : '#';
 
   return (
     <>
@@ -132,87 +184,217 @@ export default function HoloPanel({ panels = [], onFollowUp }) {
         </div>
       </div>
 
-      {/* Interactive Card Detail Modal */}
+      {/* [CARD-READER]: Rich Photo + Structured Article + Live Web Search Results Reader Modal */}
       {activeExpandedCard && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-fade-in"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-6 animate-fade-in"
           onClick={() => setExpandedCard(null)}
         >
           <div
-            className="relative w-full max-w-lg bg-[#141414] border border-[#292929] rounded-2xl p-6 shadow-2xl text-left font-sans max-h-[85vh] overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-label={activeExpandedCard.title || 'Card Intelligence Reader'}
+            className="relative w-full max-w-3xl max-h-[85vh] overflow-y-auto bg-[#141414]/95 border border-[#292929] backdrop-blur-2xl rounded-3xl shadow-2xl text-left font-sans scrollbar-thin"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between pb-3 border-b border-[#242424] mb-4">
-              <div>
-                <span className="text-[10px] font-mono uppercase text-[#E5484D] font-semibold tracking-wider">
-                  {activeExpandedCard.tag || 'Telemetry Record'}
-                </span>
-                <h3 className="text-base sm:text-lg font-semibold text-[#F5F5F5] mt-1">
-                  {activeExpandedCard.title}
-                </h3>
-                {activeExpandedCard.subtitle && (
-                  <p className="text-xs text-[#A3A3A3] mt-0.5">{activeExpandedCard.subtitle}</p>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setExpandedCard(null)}
-                className="p-1.5 text-[#737373] hover:text-white rounded-lg transition-colors"
-                aria-label="Close modal"
+            {/* 1. Top Hero Image Banner (Dual-Layer Zero-Crop Adaptive Framing) */}
+            {modalImageUrl ? (
+              <AdaptiveMediaFrame
+                key={modalImageUrl}
+                imageUrl={modalImageUrl}
+                alt={activeExpandedCard.title}
+                className="relative h-64 sm:h-72 w-full overflow-hidden rounded-t-3xl bg-black/50 border-b border-[#292929]"
+                gradientOverlayClass="bg-gradient-to-t from-black/85 via-black/15 to-black/25"
               >
-                ✕
-              </button>
-            </div>
+                {/* Top-left Category Badge */}
+                <div className="absolute top-4 left-4 z-10 flex items-center gap-2">
+                  <span className="px-3 py-1 rounded-full text-[11px] font-mono uppercase tracking-wider bg-black/75 text-white border border-white/15 backdrop-blur-md">
+                    {activeExpandedCard.tag || activeExpandedCard.category || 'Intelligence'}
+                  </span>
+                </div>
 
-            {activeExpandedCard.metrics && (
-              <div className="mb-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#101010] border border-[#292929] text-xs font-mono text-[#CCCCCC]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#E5484D]" />
-                <span>{activeExpandedCard.metrics}</span>
-              </div>
-            )}
-
-            <div className="space-y-4 mb-6">
-              {activeExpandedCard.category?.includes('code') ? (
-                <pre className="p-3 bg-[#0a0a0a] border border-[#242424] rounded-xl text-xs font-mono text-[#D4D4D4] overflow-x-auto">
-                  <code>{activeExpandedCard.text}</code>
-                </pre>
-              ) : (
-                <p className="text-xs sm:text-sm text-[#CCCCCC] leading-relaxed whitespace-pre-line">
-                  {activeExpandedCard.text}
-                </p>
-              )}
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-[#242424]">
-              {activeExpandedCard.url ? (
-                <a
-                  href={activeExpandedCard.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs text-[#A3A3A3] hover:text-white underline underline-offset-4"
-                >
-                  Visit External Source ↗
-                </a>
-              ) : (
-                <span className="text-[11px] text-[#737373]">Live JARVIS Telemetry</span>
-              )}
-
-              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                {/* Top-right Close Button */}
                 <button
                   type="button"
                   onClick={() => setExpandedCard(null)}
-                  className="px-3.5 py-1.5 text-xs font-medium text-[#A3A3A3] hover:text-white transition-colors"
+                  className="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-black/75 hover:bg-[#E5484D] text-white border border-white/20 backdrop-blur-md flex items-center justify-center text-sm transition-colors"
+                  aria-label="Close modal"
                 >
-                  Close
+                  ✕
                 </button>
+
+                {/* Bottom Cinema / Telemetry Overlay Badges */}
+                {(activeExpandedCard.rating || activeExpandedCard.releaseYear) && (
+                  <div className="absolute bottom-4 left-4 right-4 z-10 flex items-center gap-2">
+                    {activeExpandedCard.rating && (
+                      <span className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-500/25 text-amber-200 border border-amber-400/40 backdrop-blur-md">
+                        ★ {activeExpandedCard.rating}
+                      </span>
+                    )}
+                    {activeExpandedCard.releaseYear && (
+                      <span className="px-2.5 py-1 rounded-lg text-xs font-mono bg-black/75 text-white border border-white/15 backdrop-blur-md">
+                        {activeExpandedCard.releaseYear}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </AdaptiveMediaFrame>
+            ) : (
+              <div className="flex items-center justify-between px-6 pt-5 pb-3 border-b border-[#242424]">
+                <span className="px-3 py-1 rounded-full text-[11px] font-mono uppercase tracking-wider bg-[#101010] text-[#E5484D] border border-[#292929]">
+                  {activeExpandedCard.tag || activeExpandedCard.category || 'Telemetry Record'}
+                </span>
                 <button
                   type="button"
-                  onClick={handleModalFollowUp}
-                  className="px-4 py-1.5 text-xs font-medium bg-[#E5484D] hover:bg-[#F05B60] text-white rounded-lg transition-colors shadow-sm"
+                  onClick={() => setExpandedCard(null)}
+                  className="w-8 h-8 rounded-full bg-[#101010] hover:bg-[#E5484D] text-[#A3A3A3] hover:text-white border border-[#292929] flex items-center justify-center text-sm transition-colors"
+                  aria-label="Close modal"
                 >
-                  Ask Follow-up →
+                  ✕
                 </button>
               </div>
+            )}
+
+            {/* Modal Body */}
+            <div className="p-5 sm:p-7 space-y-6">
+              {/* 2. Structured Article Header & Metadata Pills */}
+              <header className="space-y-2.5 border-b border-[#242424] pb-5">
+                <h2 className="text-xl sm:text-2xl font-semibold text-[#F5F5F5] leading-snug tracking-tight">
+                  {activeExpandedCard.title}
+                </h2>
+                {activeExpandedCard.subtitle && (
+                  <p className="text-sm text-[#A3A3A3] leading-relaxed">
+                    {activeExpandedCard.subtitle}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {activeExpandedCard.category && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#101010] border border-[#292929] text-[11px] font-mono uppercase tracking-wider text-[#A3A3A3]">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#E5484D]" />
+                      {activeExpandedCard.category}
+                    </span>
+                  )}
+                  {activeExpandedCard.metrics && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#101010] border border-[#292929] text-[11px] font-mono text-[#CCCCCC]">
+                      {activeExpandedCard.metrics}
+                    </span>
+                  )}
+                  {activeExpandedCard.rating && (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] font-semibold text-amber-400">
+                      ★ {activeExpandedCard.rating}
+                    </span>
+                  )}
+                  {activeExpandedCard.releaseYear && (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#101010] border border-[#292929] text-[11px] font-mono text-[#A3A3A3]">
+                      {activeExpandedCard.releaseYear}
+                    </span>
+                  )}
+                </div>
+              </header>
+
+              {/* 2b. Full Multi-Paragraph Article Briefing */}
+              <section className="space-y-4">
+                <h3 className="text-[11px] font-mono uppercase tracking-widest text-[#737373]">
+                  Detailed Briefing & Context
+                </h3>
+
+                {activeExpandedCard.category?.includes('code') ? (
+                  <pre className="p-4 bg-[#0a0a0a] border border-[#242424] rounded-2xl text-xs font-mono text-[#D4D4D4] overflow-x-auto leading-relaxed">
+                    <code>{modalArticleText}</code>
+                  </pre>
+                ) : (
+                  <div className="space-y-4">
+                    {modalParagraphs.map((paragraph, idx) => (
+                      <p
+                        key={idx}
+                        className="text-sm sm:text-[15px] text-[#CCCCCC] leading-7 whitespace-pre-line"
+                      >
+                        {paragraph}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* 3. Related Live Web & Search Results */}
+              <section className="space-y-3 pt-2 border-t border-[#242424]">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[11px] font-mono uppercase tracking-widest text-[#737373]">
+                    Related Search Results
+                  </h3>
+                  <span className="text-[11px] font-mono text-[#737373]">
+                    {modalSources.length > 0 ? `${modalSources.length} Live Sources` : 'Google Index'}
+                  </span>
+                </div>
+
+                {modalSources.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {modalSources.map((source, idx) => (
+                      <a
+                        key={source.url || idx}
+                        href={source.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group flex flex-col justify-between gap-2 p-3.5 rounded-2xl bg-[#101010] border border-[#292929] hover:border-[#E5484D]/60 transition-all"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-mono text-[#A3A3A3] bg-[#181818] border border-[#292929] truncate max-w-[85%]">
+                              {source.sourceDomain || getHostname(source.url)}
+                            </span>
+                            <span className="text-xs text-[#737373] group-hover:text-[#E5484D] transition-colors shrink-0">
+                              ↗
+                            </span>
+                          </div>
+                          <h4 className="text-xs sm:text-sm font-medium text-[#F5F5F5] group-hover:text-[#E5484D] transition-colors line-clamp-2 leading-snug">
+                            {source.title}
+                          </h4>
+                          {source.snippet && (
+                            <p className="text-xs text-[#A3A3A3] line-clamp-2 leading-relaxed">
+                              {source.snippet}
+                            </p>
+                          )}
+                        </div>
+                      </a>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#737373] py-2">
+                    Open a live Google Search below to browse full web coverage on this topic.
+                  </p>
+                )}
+              </section>
+
+              {/* 4. Action Footer */}
+              <footer className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-4 border-t border-[#242424]">
+                <a
+                  href={googleSearchHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-medium bg-[#101010] hover:bg-[#181818] text-[#F5F5F5] border border-[#292929] transition-colors"
+                >
+                  <span>Open Google Search</span>
+                  <span>↗</span>
+                </a>
+
+                <div className="flex items-center gap-2 justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedCard(null)}
+                    className="px-4 py-2 text-xs font-medium text-[#A3A3A3] hover:text-white transition-colors"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleModalFollowUp}
+                    className="px-4 py-2 text-xs font-medium bg-[#E5484D] hover:bg-[#F05B60] text-white rounded-xl transition-colors shadow-sm"
+                  >
+                    Ask Follow-up in JARVIS →
+                  </button>
+                </div>
+              </footer>
             </div>
           </div>
         </div>

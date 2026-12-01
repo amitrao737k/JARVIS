@@ -112,7 +112,8 @@ const ChatBox = forwardRef(function ChatBox({
     const promptShape = inferShapeFromPrompt(text);
     onShapeHint?.(promptShape);
 
-    const history = messages.slice(-8);
+    // [LIVE-ENGINE]: Pass last 10 turns for rich multi-turn Gemini context
+    const history = messages.slice(-10);
     const updatedUserMessages = [...messages, { role: 'user', text }];
     setMessages(updatedUserMessages);
     setInput('');

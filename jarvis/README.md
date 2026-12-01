@@ -261,3 +261,42 @@ create policy "Users can delete own api keys"
    - Removed `Voice Only` toggle, `Preview: Switch to Glass Orb`, and the duplicate `Session Log` button from the 2nd Sub-Header Bar.
    - Widened the centered bottom Command Dock (`max-w-4xl`) with ultra-sleek frosted glass (`bg-[#0a0a0a]/45` Dark / `bg-white/60` Light, `backdrop-blur-2xl`) and a single `Log (N)` button for the Conversation + *"What's Done So Far"* drawer.
    - Fixed Light-Theme contrast on the 4 Stage 1 perimeter parallax cards (`bg-white/85`, `text-neutral-900`, `text-neutral-600`) and paired **Start AI Mode** with **Explore Features ↓**.
+
+---
+
+## Live Search, Weather Telemetry & Automatic Card Images (`// [LIVE-ENGINE]:`)
+
+1. **Live Google Search Grounding & Context (`server/services/geminiService.js`)**
+   - Enables native Google Search grounding (`tools: [{ googleSearch: {} }]`) on Gemini API calls so JARVIS queries the live web for breaking news, sports, prices, and real-time facts instead of reporting offline limitations.
+   - Injects current UTC/IST date and time dynamically into `systemInstruction` along with explicit live-connected instructions and 10-turn conversation memory (`history.slice(-10)`).
+   - Preserves automatic 800ms retry + 503/429 model failover across `[GEMINI_MODEL || 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']`, plus grounded source URL extraction.
+
+2. **Zero-Key Live Weather Telemetry (`server/services/weatherService.js`)**
+   - Detects weather queries, extracts city names (defaulting to Pune if omitted), resolves coordinates via Open-Meteo Geocoding, and fetches real-time temperature, feels-like temperature, humidity, wind speed, and WMO weather conditions from Open-Meteo Forecast.
+   - Injects verified telemetry into Gemini's prompt context and prepends a live weather card to the response panels.
+
+3. **Automatic Real Card Image Enrichment (`server/services/mediaEnricher.js`, `server/controllers/chatController.js`)**
+   - Runs every generated card through `enrichCardsWithImages(cards)` before returning the JSON response:
+     - **Cinema / Movie / TV Cards**: Queries TMDB (`/search/multi` with `TMDB_API_KEY`) to attach `imageUrl` (`w500` poster), `backdropUrl` (`w780`), `rating`, and `releaseYear`.
+     - **All Other Cards (Zero-Key Cascade)**: Queries Wikipedia REST Summary API (`originalimage.source` / `thumbnail.source`) → Openverse API (`results[0].url` / `thumbnail`, zero-key) → optional Pixabay API (`PIXABAY_API_KEY` if configured).
+   - [AdaptiveResultCard.jsx](file:///Users/amitrao/Desktop/JARVIS/jarvis/src/component/AdaptiveResultCard.jsx) renders `imageUrl` at the top of every card (`h-48`/`h-52` cinema poster with rating/year badges; `h-40`/`h-44` landscape cover for other cards) with smooth fade-in and gradient error fallbacks, while `historyService.js` persists `imageUrl`, `rating`, and `releaseYear` in History.
+
+---
+
+## Live AI Search Engine (`server/services/webSearchService.js`)
+- **Quota-Free Server-Side Web Search**: Replaces Gemini's native `googleSearch` tool (avoiding 429 grounding quota limits on the free tier) with a dedicated server-side search pipeline:
+  - Uses **Tavily Search API** (`https://api.tavily.com/search`) when `TAVILY_API_KEY` is configured.
+  - Defaults to **DuckDuckGo HTML** (`https://html.duckduckgo.com/html/?q=...`) + **Wikipedia OpenSearch** fallback (completely zero-key) to extract top 5 live titles, decoded URLs, and snippets.
+- **Grounded Synthesis & Source Cards**: Injects live web results + current date/time into Gemini's prompt and returns clickable `web_source` cards enriched with real images via `mediaEnricher.js`.
+
+---
+
+## Adaptive Dual-Layer Card Framing & Rich Card Reader Modal
+- **Zero-Crop Dual-Layer Framing ([AdaptiveMediaFrame.jsx](file:///Users/amitrao/Desktop/JARVIS/jarvis/src/component/AdaptiveMediaFrame.jsx) & [AdaptiveResultCard.jsx](file:///Users/amitrao/Desktop/JARVIS/jarvis/src/component/AdaptiveResultCard.jsx))**:
+  - Card thumbnails (`h-44`) and modal hero banners (`h-64 sm:h-72`) render two layered views of `imageUrl`:
+    - **Layer 1 (Ambient Fill)**: Blurred background (`blur-xl scale-110 opacity-35 object-cover`) that fills edge margins on vertical portraits, posters, and covers without harsh black bars.
+    - **Layer 2 (Crisp Subject)**: Centered crisp foreground (`object-contain` for portraits, posters, and banners; `object-cover object-top` for standard ~16:9 wide photos) so faces, titles, movie posters, and logos stay uncropped.
+- **Full Article & Source Enrichment ([mediaEnricher.js](file:///Users/amitrao/Desktop/JARVIS/server/services/mediaEnricher.js) & [webSearchService.js](file:///Users/amitrao/Desktop/JARVIS/server/services/webSearchService.js))**:
+  - `enrichCardsWithImages` attaches `article` (2–3 paragraph overview combining Gemini details, Wikipedia REST `/page/summary` extract / OpenSearch resolution, TMDB overview, and live search highlights), `sources` (3–4 live web search results with `title`, `url`, `snippet`, `sourceDomain`), and `googleSearchUrl`.
+- **Rich Intelligence Modal ([HoloPanel.jsx](file:///Users/amitrao/Desktop/JARVIS/jarvis/src/component/HoloPanel.jsx))**:
+  - Clicking any card opens a scrollable `max-w-3xl` reader modal displaying the uncropped dual-layer hero photo banner, category & cinema rating/year badges, multi-paragraph structured article reader, clickable **Related Search Results** cards with domain badges, an **"Open Google Search ↗"** link, and **"Ask Follow-up in JARVIS →"** action.

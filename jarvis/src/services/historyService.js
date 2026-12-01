@@ -21,6 +21,18 @@ function buildTitleAndPreview(title, messages) {
   return { resolvedTitle, preview };
 }
 
+// [LIVE-ENGINE]: Ensure card image/cinema metadata persists cleanly in cloud & local history
+function sanitizeCardForStorage(c) {
+  if (!c || typeof c !== 'object') return c;
+  return {
+    ...c,
+    imageUrl: c.imageUrl || null,
+    backdropUrl: c.backdropUrl || null,
+    rating: c.rating ?? null,
+    releaseYear: c.releaseYear ?? null,
+  };
+}
+
 function mapRowToRecord(row) {
   if (!row) return null;
   return {
@@ -29,7 +41,7 @@ function mapRowToRecord(row) {
     preview: row.preview || '',
     updatedAt: row.updated_at || row.updatedAt || new Date().toISOString(),
     messages: Array.isArray(row.messages) ? row.messages : [],
-    cards: Array.isArray(row.cards) ? row.cards : [],
+    cards: Array.isArray(row.cards) ? row.cards.map(sanitizeCardForStorage) : [],
     userId: row.user_id || row.userId || 'guest',
     messageCount: row.message_count ?? row.messageCount ?? (Array.isArray(row.messages) ? row.messages.length : 0),
   };
@@ -125,6 +137,7 @@ export const historyService = {
 
     const { resolvedTitle, preview } = buildTitleAndPreview(title, messages);
     const updatedAt = new Date().toISOString();
+    const persistedCards = Array.isArray(cards) ? cards.map(sanitizeCardForStorage) : [];
 
     if (isLoggedIn && isSupabaseConfigured && supabase && userId && userId !== 'guest') {
       const dbPayload = {
@@ -133,7 +146,7 @@ export const historyService = {
         title: resolvedTitle,
         preview,
         messages,
-        cards,
+        cards: persistedCards,
         message_count: messages.length,
         updated_at: updatedAt,
       };
@@ -161,7 +174,7 @@ export const historyService = {
         preview,
         updatedAt,
         messages,
-        cards,
+        cards: persistedCards,
         userId: scope,
         messageCount: messages.length,
       };

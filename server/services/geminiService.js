@@ -1,8 +1,9 @@
 import { GoogleGenAI, Type } from '@google/genai'
+import { buildWeatherCard } from './weatherService.js'
 
-// [UPGRADE-2]: Expanded categories for rich bento cards with distinct visual identities
+// [LIVE-ENGINE]: Live AI Search Engine service — server-side web search + Open-Meteo weather + 10-turn memory + 503/429 failover (zero googleSearch quota dependency)
 const MOODS = ['neutral', 'happy', 'alert']
-const CATEGORIES = ['general', 'weather', 'news', 'movie', 'code', 'tip']
+const CATEGORIES = ['general', 'weather', 'news', 'movie', 'code', 'tip', 'web_source']
 
 const CARD_LABELS = {
   general: 'Info',
@@ -11,20 +12,72 @@ const CARD_LABELS = {
   movie: 'Cinema',
   code: 'Code',
   tip: 'Insight',
+  web_source: 'Web Source',
 }
 
-// [STABILITY-FIX]: Streamlined system prompt with explicit anti-hallucination guardrail for ungrounded live real-time data
-const SYSTEM_PROMPT = `You are JARVIS, an intelligent, calm personal AI assistant.
-Always return JSON matching the schema:
-- reply: 1 to 3 crisp, measured spoken sentences.
-- mood: "neutral" (normal/factual), "happy" (encouraging/positive), or "alert" (urgent/critical).
-- cards: 0 to 4 cards providing structured detail (steps, options, metrics, telemetry). Return 0 cards for casual chit-chat.
-- size: assign "full" for primary or complex cards, "half" for secondary cards.
-- metrics: short key telemetry (e.g., "Rating: 8.8/10", "v2.4.0", "Step 1 of 3").
-- url / imageUrl: only include verified URLs when certain, otherwise empty string.
-- Never invent live real-time data such as current weather, breaking news URLs, live stock prices, or exact current clock times when no live tool data was provided; clearly state that live tools are not yet connected and add no fabricated live card.`
+// [LIVE-ENGINE]: Inject current ISO date/time, live web search snippets + URLs, and optional live weather telemetry
+function buildSystemInstruction(liveWeather = null, liveWeb = null) {
+  const nowIso = new Date().toISOString()
+  const nowLocal = new Date().toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    dateStyle: 'full',
+    timeStyle: 'short',
+  })
 
-// [UPGRADE-2]: Structured schema defining rich card metadata for dynamic bento HUD
+  let instruction = `Current Date & Time: ${nowIso} (IST: ${nowLocal}).
+You are JARVIS, an intelligent, calm personal AI assistant.
+You are connected to live server-side web search, live weather telemetry, and real-time media databases. Never claim you lack internet access or live data. Always provide direct, up-to-date answers.
+
+Always respond ONLY with valid JSON matching this exact structure:
+{
+  "reply": "1 to 3 crisp, measured spoken sentences.",
+  "mood": "neutral" | "happy" | "alert",
+  "cards": [
+    {
+      "category": "general" | "weather" | "news" | "movie" | "code" | "tip" | "web_source",
+      "tag": "Short badge label",
+      "size": "full" | "half",
+      "title": "Concise headline, source title, or movie/topic title",
+      "subtitle": "Optional domain/source name or secondary context",
+      "text": "Structured summary, code snippet, or details",
+      "metrics": "Short key telemetry (e.g. '★ 8.7 • 2024', 'v2.4.0', 'Source')",
+      "url": "Exact verified URL from the live web results if applicable, otherwise empty string",
+      "imageUrl": ""
+    }
+  ]
+}
+Guidelines:
+- Return 0 to 4 cards when helpful detail, recommendations, web sources, news, weather, or code add value; return 0 cards for simple greetings/chit-chat.
+- Use "happy" for positive/upbeat news, "alert" for urgent warnings/errors, and "neutral" otherwise.`
+
+  if (liveWeather) {
+    instruction += `\n\nLIVE WEATHER TELEMETRY (Open-Meteo verified right now — use these exact numbers in your reply and weather card):
+- Location: ${liveWeather.city}${liveWeather.country ? `, ${liveWeather.country}` : ''}
+- Condition: ${liveWeather.condition}
+- Temperature: ${liveWeather.temperature}°C (Feels like ${liveWeather.feelsLike}°C)
+- Humidity: ${liveWeather.humidity}%
+- Wind Speed: ${liveWeather.windSpeed} km/h`
+  }
+
+  if (liveWeb && Array.isArray(liveWeb.results) && liveWeb.results.length > 0) {
+    const formattedResults = liveWeb.results
+      .map(
+        (r, idx) =>
+          `[${idx + 1}] Title: ${r.title}\n    URL: ${r.url}\n    Snippet: ${r.snippet || 'No snippet'}`
+      )
+      .join('\n')
+
+    instruction += `\n\nLIVE WEB SEARCH RESULTS (${liveWeb.provider || 'live-web'} — fetched right now at ${nowIso}):
+${liveWeb.answer ? `Direct Answer Summary: ${liveWeb.answer}\n` : ''}${formattedResults}
+
+INSTRUCTIONS FOR USING LIVE WEB RESULTS:
+- Synthesize a clear, direct, up-to-date answer in "reply" grounded in these live web results.
+- Include clickable source cards with "category": "web_source" (and exact verified "url" values from the list above) so the user can inspect and click the sources.`
+  }
+
+  return instruction
+}
+
 const responseSchema = {
   type: Type.OBJECT,
   properties: {
@@ -52,8 +105,30 @@ const responseSchema = {
   required: ['reply', 'mood', 'cards'],
 }
 
-// [UPGRADE-2]: Normalize and sanitize fields with safe defaults (avoiding broken local image links)
-function normalize(raw) {
+function parseJsonSafe(rawText = '') {
+  if (!rawText || typeof rawText !== 'string') return {}
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim()
+  try {
+    return JSON.parse(cleaned)
+  } catch {
+    const start = cleaned.indexOf('{')
+    const end = cleaned.lastIndexOf('}')
+    if (start !== -1 && end > start) {
+      try {
+        return JSON.parse(cleaned.slice(start, end + 1))
+      } catch {
+        return { reply: rawText.trim() }
+      }
+    }
+    return { reply: rawText.trim() }
+  }
+}
+
+function normalize(raw, liveWeb = null) {
   const reply =
     typeof raw?.reply === 'string' && raw.reply.trim()
       ? raw.reply.trim()
@@ -61,6 +136,8 @@ function normalize(raw) {
 
   const mood = MOODS.includes(raw?.mood) ? raw.mood : 'neutral'
   const cards = Array.isArray(raw?.cards) ? raw.cards : []
+  const webResults = Array.isArray(liveWeb?.results) ? liveWeb.results : []
+  const webImages = Array.isArray(liveWeb?.images) ? liveWeb.images : []
 
   const panels = cards
     .filter((c) => c && typeof c.title === 'string' && typeof c.text === 'string')
@@ -69,6 +146,14 @@ function normalize(raw) {
       const category = CATEGORIES.includes(c.category) ? c.category : 'general'
       const tag = c.tag?.trim() || CARD_LABELS[category] || 'Info'
       const size = c.size === 'full' || c.size === 'half' ? c.size : (i === 0 ? 'full' : 'half')
+      const rawUrl = typeof c.url === 'string' && c.url.startsWith('http') ? c.url.trim() : ''
+      const fallbackWebUrl =
+        !rawUrl && (category === 'web_source' || category === 'news') && webResults[i]?.url
+          ? webResults[i].url
+          : ''
+      const rawImg =
+        typeof c.imageUrl === 'string' && c.imageUrl.startsWith('http') ? c.imageUrl.trim() : null
+      const fallbackWebImg = !rawImg && webImages[i] ? webImages[i] : null
 
       return {
         id: `card-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
@@ -79,8 +164,11 @@ function normalize(raw) {
         subtitle: (typeof c.subtitle === 'string' ? c.subtitle.trim() : '') || '',
         text: c.text.trim(),
         metrics: (typeof c.metrics === 'string' ? c.metrics.trim() : '') || '',
-        url: (typeof c.url === 'string' && c.url.startsWith('http') ? c.url.trim() : '') || '',
-        imageUrl: (typeof c.imageUrl === 'string' && c.imageUrl.startsWith('http') ? c.imageUrl.trim() : '') || null,
+        url: rawUrl || fallbackWebUrl || '',
+        imageUrl: rawImg || fallbackWebImg || null,
+        rating: typeof c.rating === 'number' ? c.rating : null,
+        releaseYear: typeof c.releaseYear === 'string' ? c.releaseYear : null,
+        backdropUrl: null,
       }
     })
 
@@ -102,16 +190,15 @@ function isOverloadOrRateLimit(err) {
   )
 }
 
-// [UPGRADE-2]: Low-latency multi-turn Gemini execution with capped history (last 6-8 turns) and automatic 503/429 retry + model failover
-export async function askGemini(message, history = []) {
+// [LIVE-ENGINE]: Multi-turn (10 turns) + Server-Side Live Web Search + Live Weather + 503/429 retry & failover (no googleSearch tool)
+export async function askGemini(message, history = [], { liveWeather = null, liveWeb = null } = {}) {
   if (!process.env.GEMINI_API_KEY) {
     throw new Error('GEMINI_API_KEY is missing in .env')
   }
 
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
 
-  // [UPGRADE-2]: Cap history to last 8 turns to minimize token round-trip latency
-  const historySlice = Array.isArray(history) ? history.slice(-8) : []
+  const historySlice = Array.isArray(history) ? history.slice(-10) : []
 
   let contents = []
   if (historySlice.length > 0) {
@@ -143,8 +230,11 @@ export async function askGemini(message, history = []) {
     })
   }
 
+  const systemInstruction = buildSystemInstruction(liveWeather, liveWeb)
+
+  // [LIVE-ENGINE]: Native googleSearch tool removed so Gemini free-tier calls never trigger 429 grounding quota errors
   const config = {
-    systemInstruction: SYSTEM_PROMPT,
+    systemInstruction,
     responseMimeType: 'application/json',
     responseSchema,
   }
@@ -176,7 +266,6 @@ export async function askGemini(message, history = []) {
         throw err
       }
 
-      // Retry primary model once after 800ms on 503/429 before failing over
       if (i === 0) {
         console.warn(`Gemini model ${model} returned ${err.status || '503/429'}; retrying once in 800ms...`)
         await delay(800)
@@ -201,12 +290,48 @@ export async function askGemini(message, history = []) {
     throw lastError
   }
 
-  let raw
-  try {
-    raw = JSON.parse(response.text)
-  } catch {
-    raw = { reply: response.text }
+  const raw = parseJsonSafe(response.text)
+  const normalized = normalize(raw, liveWeb)
+
+  // Ensure a live weather card is present when live weather telemetry was fetched
+  if (liveWeather) {
+    const liveCard = buildWeatherCard(liveWeather)
+    const nonWeatherPanels = normalized.panels.filter((p) => p.category !== 'weather')
+    normalized.panels = [liveCard, ...nonWeatherPanels].slice(0, 4)
   }
 
-  return normalize(raw)
+  // Ensure clickable web_source cards appear if liveWeb returned results and Gemini omitted source cards
+  if (
+    liveWeb &&
+    Array.isArray(liveWeb.results) &&
+    liveWeb.results.length > 0 &&
+    !normalized.panels.some((p) => p.category === 'web_source' || p.url)
+  ) {
+    const sourceCards = liveWeb.results.slice(0, 2).map((r, idx) => {
+      let host = 'Live Web'
+      try {
+        host = new URL(r.url).hostname.replace(/^www\./, '')
+      } catch {
+        host = 'Live Web'
+      }
+      return {
+        id: `card-websource-${Date.now()}-${idx}`,
+        category: 'web_source',
+        tag: 'Web Source',
+        size: idx === 0 && normalized.panels.length === 0 ? 'full' : 'half',
+        title: r.title,
+        subtitle: host,
+        text: r.snippet || r.title,
+        metrics: 'Live Source',
+        url: r.url,
+        imageUrl: liveWeb.images?.[idx] || null,
+        rating: null,
+        releaseYear: null,
+        backdropUrl: null,
+      }
+    })
+    normalized.panels = [...normalized.panels, ...sourceCards].slice(0, 4)
+  }
+
+  return normalized
 }
