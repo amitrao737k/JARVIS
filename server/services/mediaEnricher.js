@@ -31,7 +31,7 @@ async function fetchTmdbMedia(title) {
 
   try {
     const url = `https://api.themoviedb.org/3/search/multi?api_key=${encodeURIComponent(apiKey)}&query=${encodeURIComponent(title)}`
-    const res = await fetch(url, { signal: AbortSignal.timeout(3500) })
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) })
     if (!res.ok) return null
 
     const data = await res.json()
@@ -71,7 +71,7 @@ async function fetchWikipediaRestSummary(pageTitle) {
       'User-Agent': USER_AGENT,
       Accept: 'application/json',
     },
-    signal: AbortSignal.timeout(3500),
+    signal: AbortSignal.timeout(8000),
   })
   if (!res.ok) return null
 
@@ -106,7 +106,7 @@ async function fetchWikipediaSummary(topic) {
         'User-Agent': USER_AGENT,
         Accept: 'application/json',
       },
-      signal: AbortSignal.timeout(3000),
+      signal: AbortSignal.timeout(8000),
     })
     if (!searchRes.ok) return direct
 
@@ -132,7 +132,7 @@ async function fetchOpenverseImage(query) {
         'User-Agent': USER_AGENT,
         Accept: 'application/json',
       },
-      signal: AbortSignal.timeout(3500),
+      signal: AbortSignal.timeout(8000),
     })
     if (!res.ok) return null
 
@@ -152,7 +152,7 @@ async function fetchPixabayImage(query) {
 
   try {
     const url = `https://pixabay.com/api/?key=${encodeURIComponent(apiKey)}&q=${encodeURIComponent(cleaned)}&image_type=photo&per_page=3`
-    const res = await fetch(url, { signal: AbortSignal.timeout(3500) })
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) })
     if (!res.ok) return null
 
     const data = await res.json()
@@ -258,6 +258,14 @@ function buildRichArticle(card, wikiData, tmdbData, sources = []) {
 
 async function enrichSingleCard(card, context = {}) {
   if (!card) return card
+
+  // [JARVIS-V2-AGENT]: Preserve local device_action execution cards directly without external image or web scraping
+  if (card.category === 'device_action') {
+    return {
+      ...card,
+      article: card.article || card.text || '',
+    }
+  }
 
   const titleQuery = (card.title || '').split(',')[0].trim()
   const searchQuery =

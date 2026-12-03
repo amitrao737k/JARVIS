@@ -1,9 +1,20 @@
 import { useState, useEffect, useRef } from 'react';
 import AdaptiveMediaFrame from './AdaptiveMediaFrame';
+import RichMessageRenderer from './RichMessageRenderer';
+import { getExecutionModeBadgeClass } from '../constants/executionModeStyles';
+import { downloadCodeOrNote, downloadCalendarIcs, shareContent } from '../services/clientActionService';
 
 // [LIVE-ENGINE]: Rich spatial card renderer displaying real TMDB/Wikipedia/Openverse/Pixabay images prominently at the top of every card
 // [CARD-READER]: Uses dual-layer zero-crop AdaptiveMediaFrame so portraits, movie posters, and game covers fit cleanly without cutting faces or logos
-export default function AdaptiveResultCard({ card, onSelect, onFollowUp, isSelected = false }) {
+// [JARVIS-V2-COCKPIT]: Supports variant="holo" for translucent cyan Iron Man cockpit cards
+export default function AdaptiveResultCard({
+  card,
+  onSelect,
+  onFollowUp,
+  isSelected = false,
+  variant = 'solid',
+  compactActionBar = false,
+}) {
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef(null);
 
@@ -24,8 +35,9 @@ export default function AdaptiveResultCard({ card, onSelect, onFollowUp, isSelec
 
   const handleCopy = (e) => {
     e.stopPropagation();
-    if (card.text) {
-      navigator.clipboard?.writeText(card.text).catch(() => {});
+    const copyPayload = card.codePreview || card.text;
+    if (copyPayload) {
+      navigator.clipboard?.writeText(copyPayload).catch(() => {});
       setCopied(true);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
@@ -234,51 +246,190 @@ export default function AdaptiveResultCard({ card, onSelect, onFollowUp, isSelec
       );
     }
 
+    // 5b. [JARVIS-V2-AGENT]: HOST DEVICE / CLIENT ACTION EXECUTION CARD
+    // [JARVIS-V2-FINAL-DEPLOY]: Uses RichMessageRenderer & highlights SECURITY LIMIT blocks in rose-amber contrast
+    if (category.includes('device_action') || category.includes('client_action')) {
+      const modeLabel = card.executionMode || 'ZERO-API LOCAL';
+      const codeBlock = card.codePreview || '';
+      const isClient = category.includes('client_action');
+      const isSecurityLimit = String(card.metrics || '').toUpperCase().includes('SECURITY LIMIT');
+
+      return (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span
+              className={`text-[10px] font-mono uppercase tracking-wider font-semibold px-2 py-0.5 rounded border ${
+                isSecurityLimit
+                  ? 'text-rose-200 bg-rose-500/20 border-rose-400/45'
+                  : 'text-amber-300 bg-amber-400/10 border-amber-400/30'
+              }`}
+            >
+              {isSecurityLimit ? 'SECURITY GUARDRAIL' : isClient ? card.tag || 'CLIENT ACTION' : 'HOST ACTION'}
+            </span>
+            <span
+              className={`text-[9px] font-mono uppercase tracking-wider px-2 py-0.5 rounded border ${getExecutionModeBadgeClass(
+                modeLabel
+              )}`}
+            >
+              {modeLabel}
+            </span>
+          </div>
+
+          <div>
+            <h4 className="font-display text-xs sm:text-sm font-semibold text-[#F5F5F5] leading-snug">
+              {card.title}
+            </h4>
+            {card.subtitle && (
+              <p className="text-[11px] text-[#A3A3A3] mt-0.5 truncate">{card.subtitle}</p>
+            )}
+          </div>
+
+          <div className="text-xs text-[#CCCCCC] leading-relaxed line-clamp-4">
+            <RichMessageRenderer content={card.text} compact />
+          </div>
+
+          {codeBlock && (
+            <div className="rounded-lg border border-[#292929] bg-[#0a0a0a] overflow-hidden">
+              <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-[#242424] bg-[#101010]">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-cyan-300/80">
+                  {card.language || card.toolName || 'output'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="text-[10px] font-mono text-[#A3A3A3] hover:text-white px-2 py-0.5 rounded border border-[#292929] bg-[#141414] hover:bg-[#1f1f1f] transition-colors"
+                >
+                  {copied ? '✓ Copied' : 'Copy Code'}
+                </button>
+              </div>
+              <pre className="p-2.5 text-[11px] font-mono text-[#D4D4D4] overflow-x-auto max-h-36 jarvis-scroll leading-relaxed">
+                <code>{codeBlock}</code>
+              </pre>
+            </div>
+          )}
+
+          {card.metrics && (
+            <div
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-mono ${
+                isSecurityLimit
+                  ? 'bg-rose-950/50 border-rose-400/35 text-rose-200'
+                  : 'bg-[#101010] border-[#292929] text-[#A3A3A3]'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  isSecurityLimit ? 'bg-rose-400 animate-pulse' : 'bg-emerald-400'
+                }`}
+              />
+              <span>{card.metrics}</span>
+            </div>
+          )}
+        </div>
+      );
+    }
+
     // 6. DEFAULT / TIP / GENERAL INSIGHT
     return (
       <div className="space-y-1.5">
         {renderTopMediaBanner()}
         <div className="flex items-center justify-between">
-          <span className="text-[10px] uppercase font-mono font-semibold text-[#E5484D] tracking-wider">
+          <span className="text-[10px] uppercase font-mono font-semibold text-amber-300 tracking-wider">
             {card.tag || 'Insight'}
           </span>
           {card.metrics && (
-            <span className="text-[10px] text-[#737373]">{card.metrics}</span>
+            <span className="text-[10px] font-mono text-cyan-300/80">{card.metrics}</span>
           )}
         </div>
-        <h4 className="text-xs font-semibold text-[#F5F5F5]">{card.title}</h4>
+        <h4 className="font-display text-xs sm:text-sm font-semibold text-[#F5F5F5]">{card.title}</h4>
         {card.subtitle && (
           <p className="text-[11px] text-[#A3A3A3]">{card.subtitle}</p>
         )}
-        <p className="text-xs text-[#CCCCCC] leading-relaxed line-clamp-3">
-          {card.text}
-        </p>
+        <div className="text-xs text-[#CCCCCC] leading-relaxed line-clamp-4">
+          <RichMessageRenderer content={card.text} compact />
+        </div>
       </div>
     );
   };
 
+  const surfaceClass =
+    variant === 'holo'
+      ? `bg-transparent border-transparent shadow-none p-0`
+      : `border p-3.5 sm:p-4 bg-[#141414] hover:bg-[#171717] shadow-sm ${
+          isSelected
+            ? 'border-[#E5484D] ring-1 ring-[#E5484D]/30 shadow-[0_0_15px_rgba(229,72,77,0.15)]'
+            : 'border-[#292929] hover:border-[#383838]'
+        }`;
+
   return (
     <div
       onClick={() => onSelect?.(card)}
-      className={`group relative w-full rounded-xl border p-3.5 sm:p-4 bg-[#141414] hover:bg-[#171717] transition-all duration-200 cursor-pointer shadow-sm ${
-        isSelected
-          ? 'border-[#E5484D] ring-1 ring-[#E5484D]/30 shadow-[0_0_15px_rgba(229,72,77,0.15)]'
-          : 'border-[#292929] hover:border-[#383838]'
-      }`}
+      className={`group relative w-full rounded-xl transition-all duration-200 cursor-pointer ${surfaceClass}`}
     >
       {renderCardBody()}
 
       {/* Card Action Strip */}
-      <div className="mt-3 pt-2.5 border-t border-[#242424] flex items-center justify-between text-[11px]">
-        <button
-          type="button"
-          onClick={handleAskFollowUp}
-          className="text-[#A3A3A3] hover:text-[#E5484D] font-medium transition-colors inline-flex items-center gap-1 text-[11px]"
-          title="Ask JARVIS about this card"
-        >
-          <span>Ask follow-up</span>
-          <span>→</span>
-        </button>
+      <div
+        className={`mt-2.5 pt-2 flex items-center justify-between gap-2 text-[11px] ${
+          variant === 'holo' ? 'border-t border-amber-400/15' : 'border-t border-[#242424]'
+        }`}
+      >
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleAskFollowUp}
+            className={`font-medium transition-colors inline-flex items-center gap-1 text-[11px] ${
+              variant === 'holo'
+                ? 'text-amber-200/90 hover:text-amber-300'
+                : 'text-[#A3A3A3] hover:text-[#E5484D]'
+            }`}
+            title="Ask JARVIS about this card"
+          >
+            <span>{compactActionBar ? 'Follow-up' : 'Ask follow-up'}</span>
+            <span>→</span>
+          </button>
+
+          {/* [JARVIS-V2-FINAL]: Universal cross-device browser quick actions (Download code/note, .ics calendar, or Share) */}
+          {(card.codePreview || card.filename) && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                downloadCodeOrNote({
+                  filename: card.filename || 'jarvis-note.md',
+                  content: card.codePreview || card.text || '',
+                });
+              }}
+              className="text-[10px] font-mono text-sky-300/80 hover:text-sky-200 transition-colors"
+              title="Download to device"
+            >
+              Save ↓
+            </button>
+          )}
+          {category.includes('calendar') && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                downloadCalendarIcs({ title: card.title, details: card.text });
+              }}
+              className="text-[10px] font-mono text-amber-300/85 hover:text-amber-200 transition-colors"
+              title="Download .ics calendar invite"
+            >
+              .ics ↓
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              shareContent({ title: card.title, text: card.text, url: card.url });
+            }}
+            className="text-[10px] font-mono text-slate-400 hover:text-slate-200 transition-colors"
+            title="Share card"
+          >
+            Share
+          </button>
+        </div>
 
         {card.url ? (
           <a
@@ -286,13 +437,13 @@ export default function AdaptiveResultCard({ card, onSelect, onFollowUp, isSelec
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
-            className="text-[10px] text-[#737373] hover:text-white underline underline-offset-2"
+            className="text-[10px] text-[#A3A3A3] hover:text-white underline underline-offset-2 shrink-0"
           >
-            Source Link ↗
+            Source ↗
           </a>
         ) : (
-          <span className="text-[10px] text-[#737373] group-hover:text-[#A3A3A3] transition-colors">
-            Open Reader ↗
+          <span className="text-[10px] text-[#A3A3A3] group-hover:text-white transition-colors shrink-0">
+            Reader ↗
           </span>
         )}
       </div>

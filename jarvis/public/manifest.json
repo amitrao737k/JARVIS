@@ -1,0 +1,22 @@
+{
+  "name": "J.A.R.V.I.S. Spatial AI",
+  "short_name": "JARVIS",
+  "description": "Arc-Reactor Spatial AI Cockpit with Hindi & English Neural Voice, 3-Tier Memory, and Cross-Device Actions",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#f59e0b",
+  "background_color": "#05080f",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/orb.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

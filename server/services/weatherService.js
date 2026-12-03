@@ -107,7 +107,8 @@ export function extractCityFromMessage(message = '') {
 
 async function geocodeCity(city) {
   const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`
-  const res = await fetch(url, { signal: AbortSignal.timeout(4000) })
+  // [JARVIS-NET-FIX]: Increased timeout to 8000ms for dual-stack/mobile network resilience
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000) })
   if (!res.ok) return null
   const data = await res.json()
   return data?.results?.[0] || null
@@ -125,7 +126,8 @@ export async function getLiveWeather(messageOrCity = 'Pune') {
   if (!geo) return null
 
   const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${geo.latitude}&longitude=${geo.longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m`
-  const res = await fetch(forecastUrl, { signal: AbortSignal.timeout(4000) })
+  // [JARVIS-NET-FIX]: Increased timeout to 8000ms for dual-stack/mobile network resilience
+  const res = await fetch(forecastUrl, { signal: AbortSignal.timeout(8000) })
   if (!res.ok) return null
 
   const data = await res.json()

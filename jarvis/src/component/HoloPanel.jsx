@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import AdaptiveResultCard from './AdaptiveResultCard';
 import AdaptiveMediaFrame from './AdaptiveMediaFrame';
+import RichMessageRenderer from './RichMessageRenderer';
+import { getExecutionModeBadgeClass } from '../constants/executionModeStyles';
 
 function getHostname(url = '') {
   try {
@@ -12,25 +14,50 @@ function getHostname(url = '') {
 
 // [FINAL-HUD]: Non-overlapping Left & Right Peripheral Spatial HUD Wings
 // [CARD-READER]: Rich Intelligence Modal featuring full dual-layer hero photo, multi-paragraph article, and clickable live search sources
-export default function HoloPanel({ panels = [], onFollowUp }) {
+// [JARVIS-V2-COCKPIT]: Supports controlled modal mode (showWings=false, externalExpandedCard, onCloseExternal) for SpatialCardDeck
+export default function HoloPanel({
+  panels = [],
+  onFollowUp,
+  showWings = true,
+  externalExpandedCard = null,
+  onCloseExternal,
+}) {
   const [selectedTag, setSelectedTag] = useState('ALL');
   const [expandedCard, setExpandedCard] = useState(null);
+  const [modalCopied, setModalCopied] = useState(false);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const visibleCap = Array.isArray(panels) ? panels.slice(0, 6) : [];
-  const activeExpandedCard = expandedCard
+  const activeExpandedCard = externalExpandedCard
+    ? externalExpandedCard
+    : expandedCard
     ? visibleCap.find((p) => (p.id && p.id === expandedCard.id) || p.title === expandedCard.title) || null
     : null;
+
+  const closeModal = () => {
+    setExpandedCard(null);
+    onCloseExternal?.();
+  };
 
   useEffect(() => {
     if (!activeExpandedCard) return undefined;
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') setExpandedCard(null);
+      if (e.key === 'Escape') {
+        setExpandedCard(null);
+        onCloseExternal?.();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeExpandedCard]);
+  }, [activeExpandedCard, onCloseExternal]);
 
-  if (!panels || panels.length === 0) return null;
+  if ((!panels || panels.length === 0) && !activeExpandedCard) return null;
 
   const tags = ['ALL', ...new Set(visibleCap.map((p) => p.tag).filter(Boolean))];
   const activeTag = tags.some((t) => t.toUpperCase() === selectedTag.toUpperCase())
@@ -53,8 +80,18 @@ export default function HoloPanel({ panels = [], onFollowUp }) {
   const handleModalFollowUp = () => {
     if (activeExpandedCard) {
       onFollowUp?.(`Tell me more about ${activeExpandedCard.title}`);
-      setExpandedCard(null);
+      closeModal();
     }
+  };
+
+  // [JARVIS-V2-AGENT]: Copy codePreview or article payload directly from the expanded card modal
+  const handleModalCopyCode = () => {
+    const payload = activeExpandedCard?.codePreview || activeExpandedCard?.text;
+    if (!payload) return;
+    navigator.clipboard?.writeText(payload).catch(() => {});
+    setModalCopied(true);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setModalCopied(false), 2000);
   };
 
   const renderFilterRibbon = () => (
@@ -121,7 +158,7 @@ export default function HoloPanel({ panels = [], onFollowUp }) {
   return (
     <>
       {/* [FINAL-HUD]: Desktop Left Wing (never overlaps center 3D centerpiece or bottom dock) */}
-      {leftCards.length > 0 && (
+      {showWings && leftCards.length > 0 && (
         <aside className="fixed top-28 left-5 bottom-44 w-72 xl:w-88 z-20 hidden lg:flex flex-col pointer-events-none font-sans">
           <div className="pointer-events-auto flex flex-col max-h-full overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-white/10">
             {renderFilterRibbon()}
@@ -142,7 +179,7 @@ export default function HoloPanel({ panels = [], onFollowUp }) {
       )}
 
       {/* [FINAL-HUD]: Desktop Right Wing (never overlaps center 3D centerpiece or bottom dock) */}
-      {rightCards.length > 0 && (
+      {showWings && rightCards.length > 0 && (
         <aside className="fixed top-28 right-5 bottom-44 w-72 xl:w-88 z-20 hidden lg:flex flex-col pointer-events-none font-sans">
           <div className="pointer-events-auto flex flex-col max-h-full overflow-y-auto pl-1 scrollbar-thin scrollbar-thumb-white/10">
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-[#292929] text-[10px] font-mono uppercase tracking-wider text-[#A3A3A3]">
@@ -166,7 +203,8 @@ export default function HoloPanel({ panels = [], onFollowUp }) {
       )}
 
       {/* [FINAL-HUD]: Mobile / Tablet Horizontal Rail cleanly positioned above the bottom Command Dock */}
-      <div className="fixed bottom-44 left-4 right-4 z-20 lg:hidden pointer-events-none font-sans">
+      {showWings && (
+        <div className="fixed bottom-44 left-4 right-4 z-20 lg:hidden pointer-events-none font-sans">
         <div className="pointer-events-auto rounded-2xl border border-[#292929] bg-[#141414]/80 backdrop-blur-xl p-2.5 shadow-xl">
           {renderFilterRibbon()}
           <div className="flex gap-3 overflow-x-auto pb-1 scrollbar-thin">
@@ -180,15 +218,16 @@ export default function HoloPanel({ panels = [], onFollowUp }) {
                 />
               </div>
             ))}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* [CARD-READER]: Rich Photo + Structured Article + Live Web Search Results Reader Modal */}
       {activeExpandedCard && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-6 animate-fade-in"
-          onClick={() => setExpandedCard(null)}
+          onClick={closeModal}
         >
           <div
             role="dialog"
@@ -216,7 +255,7 @@ export default function HoloPanel({ panels = [], onFollowUp }) {
                 {/* Top-right Close Button */}
                 <button
                   type="button"
-                  onClick={() => setExpandedCard(null)}
+                  onClick={closeModal}
                   className="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-black/75 hover:bg-[#E5484D] text-white border border-white/20 backdrop-blur-md flex items-center justify-center text-sm transition-colors"
                   aria-label="Close modal"
                 >
@@ -246,7 +285,7 @@ export default function HoloPanel({ panels = [], onFollowUp }) {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setExpandedCard(null)}
+                  onClick={closeModal}
                   className="w-8 h-8 rounded-full bg-[#101010] hover:bg-[#E5484D] text-[#A3A3A3] hover:text-white border border-[#292929] flex items-center justify-center text-sm transition-colors"
                   aria-label="Close modal"
                 >
@@ -259,7 +298,7 @@ export default function HoloPanel({ panels = [], onFollowUp }) {
             <div className="p-5 sm:p-7 space-y-6">
               {/* 2. Structured Article Header & Metadata Pills */}
               <header className="space-y-2.5 border-b border-[#242424] pb-5">
-                <h2 className="text-xl sm:text-2xl font-semibold text-[#F5F5F5] leading-snug tracking-tight">
+                <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#F5F5F5] leading-snug tracking-tight">
                   {activeExpandedCard.title}
                 </h2>
                 {activeExpandedCard.subtitle && (
@@ -269,7 +308,21 @@ export default function HoloPanel({ panels = [], onFollowUp }) {
                 )}
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
-                  {activeExpandedCard.category && (
+                  {activeExpandedCard.category === 'device_action' && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#E5484D]/15 border border-[#E5484D]/35 text-[11px] font-mono uppercase tracking-wider font-semibold text-[#E5484D]">
+                      HOST ACTION
+                    </span>
+                  )}
+                  {activeExpandedCard.executionMode && (
+                    <span
+                      className={`inline-flex items-center px-2.5 py-1 rounded-lg border text-[11px] font-mono uppercase tracking-wider ${getExecutionModeBadgeClass(
+                        activeExpandedCard.executionMode
+                      )}`}
+                    >
+                      {activeExpandedCard.executionMode}
+                    </span>
+                  )}
+                  {activeExpandedCard.category && activeExpandedCard.category !== 'device_action' && (
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#101010] border border-[#292929] text-[11px] font-mono uppercase tracking-wider text-[#A3A3A3]">
                       <span className="w-1.5 h-1.5 rounded-full bg-[#E5484D]" />
                       {activeExpandedCard.category}
@@ -300,19 +353,32 @@ export default function HoloPanel({ panels = [], onFollowUp }) {
                 </h3>
 
                 {activeExpandedCard.category?.includes('code') ? (
-                  <pre className="p-4 bg-[#0a0a0a] border border-[#242424] rounded-2xl text-xs font-mono text-[#D4D4D4] overflow-x-auto leading-relaxed">
+                  <pre className="p-4 bg-[#0a0a0a] border border-[#242424] rounded-2xl text-xs font-mono text-[#D4D4D4] overflow-x-auto leading-relaxed jarvis-scroll">
                     <code>{modalArticleText}</code>
                   </pre>
                 ) : (
-                  <div className="space-y-4">
-                    {modalParagraphs.map((paragraph, idx) => (
-                      <p
-                        key={idx}
-                        className="text-sm sm:text-[15px] text-[#CCCCCC] leading-7 whitespace-pre-line"
+                  <RichMessageRenderer
+                    content={modalParagraphs.join('\n\n') || modalArticleText}
+                  />
+                )}
+
+                {activeExpandedCard.codePreview && (
+                  <div className="rounded-2xl border border-[#292929] bg-[#0a0a0a] overflow-hidden mt-3">
+                    <div className="flex items-center justify-between px-4 py-2 border-b border-[#242424] bg-[#101010]">
+                      <span className="text-[11px] font-mono uppercase tracking-wider text-[#A3A3A3]">
+                        {activeExpandedCard.language || activeExpandedCard.toolName || 'Execution Output'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleModalCopyCode}
+                        className="text-[11px] font-mono text-[#CCCCCC] hover:text-white px-2.5 py-1 rounded-lg border border-[#292929] bg-[#141414] hover:bg-[#1f1f1f] transition-colors"
                       >
-                        {paragraph}
-                      </p>
-                    ))}
+                        {modalCopied ? '✓ Copied' : 'Copy Code'}
+                      </button>
+                    </div>
+                    <pre className="p-4 text-xs font-mono text-[#D4D4D4] overflow-x-auto leading-relaxed max-h-72 scrollbar-thin">
+                      <code>{activeExpandedCard.codePreview}</code>
+                    </pre>
                   </div>
                 )}
               </section>
@@ -381,7 +447,7 @@ export default function HoloPanel({ panels = [], onFollowUp }) {
                 <div className="flex items-center gap-2 justify-end">
                   <button
                     type="button"
-                    onClick={() => setExpandedCard(null)}
+                    onClick={closeModal}
                     className="px-4 py-2 text-xs font-medium text-[#A3A3A3] hover:text-white transition-colors"
                   >
                     Close
