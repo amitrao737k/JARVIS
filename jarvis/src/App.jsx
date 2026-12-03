@@ -41,6 +41,8 @@ function AppShell() {
   const [assistantState, setAssistantState] = useState('idle');
   const [selectedShape, setSelectedShape] = useState('auto');
   const [autoShapeHint, setAutoShapeHint] = useState(null);
+  // [JARVIS-V2-COCKPIT]: Live voice audioLevel (0.0-1.0) synchronizing ParticleField pulses + clean full-screen cockpit mode
+  const [audioLevel, setAudioLevel] = useState(0);
 
   const theme = preferences?.theme === 'light' ? 'light' : 'dark';
   const isHomeWorkspace = location.pathname === '/' && aiMode;
@@ -53,18 +55,21 @@ function AppShell() {
         shape={selectedShape}
         autoShapeHint={autoShapeHint}
         theme={theme}
+        audioLevel={location.pathname === '/' && aiMode ? audioLevel : 0}
       />
 
-      <Navbar
-        isLoggedIn={isLoggedIn}
-        user={profile ? { ...profile, name: profile.displayName } : null}
-        onLogout={signOut}
-        selectedShape={selectedShape}
-        onSelectShape={setSelectedShape}
-      />
+      {!isHomeWorkspace && (
+        <Navbar
+          isLoggedIn={isLoggedIn}
+          user={profile ? { ...profile, name: profile.displayName } : null}
+          onLogout={signOut}
+          selectedShape={selectedShape}
+          onSelectShape={setSelectedShape}
+        />
+      )}
 
       {/* [FULLSTACK-WIRE]: Clear non-crashing setup banner when Supabase env vars are not yet configured */}
-      {!isConfigured && (
+      {!isConfigured && !isHomeWorkspace && (
         <div className="relative z-20 border-b border-[#5A2326] bg-[#2A1415]/90 px-4 py-2 text-center text-xs text-[#F05B60] font-sans backdrop-blur-md">
           Supabase is not configured yet. Add <code className="font-mono">VITE_SUPABASE_URL</code> and{' '}
           <code className="font-mono">VITE_SUPABASE_ANON_KEY</code> to <code className="font-mono">jarvis/.env</code> to enable cloud auth &amp; persistence. Guest mode remains active.
@@ -87,6 +92,7 @@ function AppShell() {
                 selectedShape={selectedShape}
                 autoShapeHint={autoShapeHint}
                 setAutoShapeHint={setAutoShapeHint}
+                setAudioLevel={setAudioLevel}
               />
             }
           />

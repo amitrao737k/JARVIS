@@ -2,10 +2,16 @@ import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 
 // [HUD-POLISH]: Unified Full-Screen 3D Particle Dot Engine (Glass Orb removed)
-// Large ~1.95x spatial radius + widened camera framing + 28 morphing formations + Dark/Light high-contrast palettes.
+// [JARVIS-V2-COCKPIT]: Syncs real-time voice audioLevel (0.0-1.0) & cockpit states (BOOTING, LISTENING, THINKING, SPEAKING, STANDBY)
 
 const COUNT = 3500
 const FORMATION_SCALE = 1.92
+
+function normalizeParticleState(raw = 'idle') {
+  const s = String(raw || 'idle').toLowerCase()
+  if (s === 'standby') return 'idle'
+  return s
+}
 
 // Deterministic pseudo-random helper for reproducible 3D formations
 function seeded(i, salt = 1) {
@@ -504,19 +510,25 @@ export default function ParticleField({
   shape = 'auto',
   autoShapeHint = null,
   theme = 'dark',
+  audioLevel = 0,
 }) {
   const mountRef = useRef(null)
-  const stateRef = useRef(state)
+  const stateRef = useRef(normalizeParticleState(state))
   const shapeRef = useRef(shape)
   const autoHintRef = useRef(autoShapeHint)
   const themeRef = useRef(theme)
+  const audioLevelRef = useRef(audioLevel)
 
   const targetShapeDataRef = useRef(generateShapePositions('flock'))
   const currentActiveShapeRef = useRef('flock')
 
   useEffect(() => {
-    stateRef.current = state
+    stateRef.current = normalizeParticleState(state)
   }, [state])
+
+  useEffect(() => {
+    audioLevelRef.current = typeof audioLevel === 'number' ? audioLevel : 0
+  }, [audioLevel])
 
   useEffect(() => {
     shapeRef.current = shape
@@ -602,6 +614,7 @@ export default function ParticleField({
 
     const darkLooks = {
       idle: { dot: 0xe5484d, spin: 0.14, spread: 1.0 },
+      booting: { dot: 0x38bdf8, spin: 1.05, spread: 1.3 },
       listening: { dot: 0x38bdf8, spin: 0.25, spread: 1.06 },
       thinking: { dot: 0xa855f7, spin: 0.85, spread: 0.94 },
       speaking: { dot: 0xf59e0b, spin: 0.34, spread: 1.08 },
@@ -611,6 +624,7 @@ export default function ParticleField({
 
     const lightLooks = {
       idle: { dot: 0xc81e24, spin: 0.14, spread: 1.0 },
+      booting: { dot: 0x0284c7, spin: 1.05, spread: 1.3 },
       listening: { dot: 0x0369a1, spin: 0.25, spread: 1.06 },
       thinking: { dot: 0x6d28d9, spin: 0.85, spread: 0.94 },
       speaking: { dot: 0xb45309, spin: 0.34, spread: 1.08 },
@@ -618,7 +632,7 @@ export default function ParticleField({
       alert: { dot: 0xc81e24, spin: 0.55, spread: 0.95 },
     }
 
-    const cur = { spin: 0.14, spread: 1.0 }
+    const cur = { spin: 0.14, spread: 1.0, audio: 0 }
     const targetDotCol = new THREE.Color()
 
     const clock = new THREE.Clock()
@@ -630,6 +644,8 @@ export default function ParticleField({
       const requested = shapeRef.current
       if (requested && requested !== 'auto') return requested
       switch (stateRef.current) {
+        case 'booting':
+          return 'supernova'
         case 'listening':
           return 'soundwave'
         case 'thinking':
@@ -649,10 +665,12 @@ export default function ParticleField({
       const t = clock.getElapsedTime()
       const isLight = themeRef.current === 'light'
       const lookSet = isLight ? lightLooks : darkLooks
-      const look = lookSet[stateRef.current] || lookSet.idle
+      const activeState = stateRef.current
+      const look = lookSet[activeState] || lookSet.idle
 
       cur.spin += (look.spin - cur.spin) * 0.05
       cur.spread += (look.spread - cur.spread) * 0.05
+      cur.audio += (audioLevelRef.current - cur.audio) * 0.22
 
       // [HUD-POLISH]: Switch blending & sprite crispness per Dark / Light theme
       const desiredBlending = isLight ? THREE.NormalBlending : THREE.AdditiveBlending
@@ -660,7 +678,7 @@ export default function ParticleField({
         dotsMat.blending = desiredBlending
         dotsMat.needsUpdate = true
       }
-      dotsMat.size = isLight ? 0.12 : 0.108
+      dotsMat.size = (isLight ? 0.12 : 0.108) + cur.audio * 0.055
       dotsMat.opacity = isLight ? 0.92 : 0.95
 
       targetDotCol.set(look.dot)
@@ -673,12 +691,15 @@ export default function ParticleField({
       }
 
       const targets = targetShapeDataRef.current
-      const breathe = (1 + Math.sin(t * 0.85) * 0.045) * cur.spread
+      const voicePulse = cur.audio * 0.32
+      const listenWave = activeState === 'listening' ? Math.sin(t * 4.5) * 0.05 : 0
+      const bootWave = activeState === 'booting' ? Math.sin(t * 7.0) * 0.14 : 0
+      const breathe = (1 + Math.sin(t * 0.85) * 0.045 + voicePulse + listenWave + bootWave) * cur.spread
       const isFlock = currentActiveShapeRef.current === 'flock'
 
       for (let i = 0; i < COUNT; i++) {
         const i3 = i * 3
-        const driftAmp = isFlock ? 0.34 : 0.045
+        const driftAmp = (isFlock ? 0.34 : 0.045) + cur.audio * 0.08
         const driftX = Math.sin(t * 1.0 + i * 0.13) * driftAmp
         const driftY = Math.cos(t * 1.2 + i * 0.17) * driftAmp
         const driftZ = Math.sin(t * 0.85 + i * 0.19) * driftAmp

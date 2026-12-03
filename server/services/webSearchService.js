@@ -72,7 +72,8 @@ async function searchWithTavily(query) {
       include_answer: true,
       include_images: true,
     }),
-    signal: AbortSignal.timeout(5000),
+    // [JARVIS-NET-FIX]: 8000ms timeout prevents premature aborts on higher-latency networks
+    signal: AbortSignal.timeout(8000),
   })
 
   if (!res.ok) return null
@@ -106,7 +107,8 @@ async function searchDuckDuckGoHtml(query) {
       Accept: 'text/html,application/xhtml+xml',
       'Accept-Language': 'en-US,en;q=0.9',
     },
-    signal: AbortSignal.timeout(5000),
+    // [JARVIS-NET-FIX]: 8000ms timeout prevents premature aborts on higher-latency networks
+    signal: AbortSignal.timeout(8000),
   })
 
   if (!res.ok) return []
@@ -139,7 +141,8 @@ async function searchWikipediaOpenSearch(query) {
         'User-Agent': 'JARVIS-Assistant/1.0 (https://github.com/jarvis-ai; contact@jarvis.local)',
         Accept: 'application/json',
       },
-      signal: AbortSignal.timeout(3500),
+      // [JARVIS-NET-FIX]: 8000ms timeout prevents premature aborts on higher-latency networks
+      signal: AbortSignal.timeout(8000),
     })
     if (!res.ok) return []
     const data = await res.json()
@@ -177,7 +180,7 @@ export async function searchLiveWeb(query) {
         }
       }
     } catch (err) {
-      console.warn('Tavily search failed, falling back to DuckDuckGo:', err.message)
+      console.warn('Tavily search failed, falling back to DuckDuckGo:', err?.cause?.code || err?.cause?.message || err.message)
     }
   }
 
@@ -186,7 +189,7 @@ export async function searchLiveWeb(query) {
   try {
     results = await searchDuckDuckGoHtml(trimmedQuery)
   } catch (err) {
-    console.warn('DuckDuckGo HTML search failed:', err.message)
+    console.warn('DuckDuckGo HTML search failed:', err?.cause?.code || err?.cause?.message || err.message)
   }
 
   if (results.length < 3) {

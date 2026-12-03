@@ -300,3 +300,55 @@ create policy "Users can delete own api keys"
   - `enrichCardsWithImages` attaches `article` (2–3 paragraph overview combining Gemini details, Wikipedia REST `/page/summary` extract / OpenSearch resolution, TMDB overview, and live search highlights), `sources` (3–4 live web search results with `title`, `url`, `snippet`, `sourceDomain`), and `googleSearchUrl`.
 - **Rich Intelligence Modal ([HoloPanel.jsx](file:///Users/amitrao/Desktop/JARVIS/jarvis/src/component/HoloPanel.jsx))**:
   - Clicking any card opens a scrollable `max-w-3xl` reader modal displaying the uncropped dual-layer hero photo banner, category & cinema rating/year badges, multi-paragraph structured article reader, clickable **Related Search Results** cards with domain badges, an **"Open Google Search ↗"** link, and **"Ask Follow-up in JARVIS →"** action.
+
+---
+
+## JARVIS v2 (Phase 1): Zero-API Local Routing, Single-Pass Tool Execution & Optional Local Ollama
+- **Sandboxed Device & Workspace Executor ([deviceAgentService.js](file:///Users/amitrao/Desktop/JARVIS/server/services/deviceAgentService.js))**:
+  - `run_app_action({ app, action, params })`: Executes inside-app actions safely with `on run argv` AppleScript parameter passing across `spotify` (`play`, `pause`, `toggle`, `next`, `previous`, `play_track_uri`, `search_and_open`), `notes` (`create_note`, `list_recent_notes`), `reminders` (`create_reminder`), `calendar` (`create_event`), `chrome`/`safari` (`open_tab`, `google_search`, `get_active_tab`), `finder` (`reveal_workspace`, `open_folder` restricted to `workspace`, `downloads`, `desktop`, `documents`), `clipboard` (`set_clipboard`, `get_clipboard`), and `terminal` (`run_workspace_check` restricted to allowlisted `git status`, `npm run build`, `ls -la`, `node -v` inside `~/JARVIS_Workspace`).
+  - `write_code_file({ filename, language, content, openInEditor })`: Strictly confines file writes inside `~/JARVIS_Workspace` (blocking `../`, absolute paths, `~`, and symlink escapes) and optionally opens in VS Code via `execFile('code', [fullPath])`.
+  - `control_mac_system({ action, value })`: Executes strictly allowlisted macOS `osascript` actions (`set_volume`, `mute`, `unmute`, `open_app` for Chrome, Safari, VS Code, Spotify, Terminal, Finder, Notes, Calendar, Reminders, plus `notify` and `create_reminder` using safe `argv` passing).
+  - `open_web_url({ url })`: Validates `https://` protocol before calling `execFile('open', [url])`.
+  - `get_system_telemetry()`: Returns CPU cores, load average, free/total RAM, uptime, and `~/JARVIS_Workspace` path.
+- **Zero-API Local Intent Router ([localIntentRouter.js](file:///Users/amitrao/Desktop/JARVIS/server/services/localIntentRouter.js) & [chatController.js](file:///Users/amitrao/Desktop/JARVIS/server/controllers/chatController.js))**:
+  - Intercepts deterministic commands (`open <app>`, `set volume to <0-100>%`, `volume <0-100>`, `mute`, `unmute`, `system status` / `cpu` / `ram` / `telemetry`, `open https://...`) before Gemini runs, returning the spoken confirmation + `device_action` card with **0 Gemini API calls**.
+- **Single-Pass Function Calling & Optional Local Ollama ([geminiService.js](file:///Users/amitrao/Desktop/JARVIS/server/services/geminiService.js))**:
+  - **Optional Ollama (`USE_LOCAL_OLLAMA=true`)**: Routes coding/agent prompts to `http://localhost:11434/v1/chat/completions` (`OLLAMA_MODEL` defaulting to `qwen2.5-coder:7b`) with OpenAI-compatible `tools` before seamlessly falling back to Gemini.
+  - **Single-Pass Gemini Tool Execution**: Trims history to the last 4 messages for TPM savings, registers the 4 `functionDeclarations`, executes returned `functionCall` parts locally, and returns confirmation text + `device_action` card without a second Gemini confirmation round-trip.
+- **Host Action Execution Cards ([AdaptiveResultCard.jsx](file:///Users/amitrao/Desktop/JARVIS/jarvis/src/component/AdaptiveResultCard.jsx) & [HoloPanel.jsx](file:///Users/amitrao/Desktop/JARVIS/jarvis/src/component/HoloPanel.jsx))**:
+  - Renders `device_action` cards with a `HOST ACTION` badge, execution mode pill (`ZERO-API LOCAL` / `OLLAMA LOCAL` / `GEMINI AGENT`), formatted code/telemetry preview block, and one-click `Copy Code` button.
+
+---
+
+## JARVIS v2 (Phase 2): Iron Man Spatial AI Cockpit & Neural Hindi/English Voice
+- **Zero-Key Neural TTS (`POST /api/tts` via [ttsService.js](file:///Users/amitrao/Desktop/JARVIS/server/services/ttsService.js) & [ttsRoutes.js](file:///Users/amitrao/Desktop/JARVIS/server/routes/ttsRoutes.js))**:
+  - Uses `edge-tts-universal` with default Hindi neural voice `hi-IN-MadhurNeural` (`lang='hi'`) and British JARVIS voice `en-GB-RyanNeural` (`lang='en'`) at `rate='+14%'`, stripping markdown/URLs and replacing code fences before streaming `audio/mpeg` bytes with a 5s timeout.
+- **SSE Streaming (`POST /api/chat/stream` in [chatController.js](file:///Users/amitrao/Desktop/JARVIS/server/controllers/chatController.js) & [geminiService.js](file:///Users/amitrao/Desktop/JARVIS/server/services/geminiService.js))**:
+  - Streams conversational replies live (`event: token` → `event: cards` → `event: done`), prioritizing `matchDirectCommand` (`geminiCalls: 0`) and single-pass tools, while obeying active `voiceLang` (`hi` default spoken conversational Hindi, or `en` concise English).
+- **Sentence-Streaming Voice Engine ([voiceEngine.js](file:///Users/amitrao/Desktop/JARVIS/jarvis/src/services/voiceEngine.js))**:
+  - Splits incoming tokens on sentence boundaries (`।`, `.`, `!`, `?`, `\n`), prefetches `/api/tts` audio buffers back-to-back, falls back automatically to local `speechSynthesis` (`rate: 1.18`), drives real-time Web Audio `AnalyserNode` `audioLevel` (`0.0–1.0`) into [ParticleField.jsx](file:///Users/amitrao/Desktop/JARVIS/jarvis/src/component/ParticleField.jsx), and exposes an instant `<10ms` `stopAll()` kill-switch bound to **STOP** and `Escape`.
+- **Full-Screen Spatial Cockpit ([Home.jsx](file:///Users/amitrao/Desktop/JARVIS/jarvis/src/pages/Home.jsx), [SpatialCardDeck.jsx](file:///Users/amitrao/Desktop/JARVIS/jarvis/src/component/SpatialCardDeck.jsx) & [CornerChatDrawer.jsx](file:///Users/amitrao/Desktop/JARVIS/jarvis/src/component/CornerChatDrawer.jsx))**:
+  - Full-bleed centered `ParticleField` core with live subtitle caption, up to 4 translucent pointer-draggable 3D-tilting holo-cards (`Swap Slot ⇄`, `Expand ⤢`, `Dismiss ×`), minimal 4-button bottom-center control pill (`Mic`, `STOP`, `VOICE: ON/MUTE`, `हिंदी / EN`), and a touch-to-open bottom-right `CHAT LOG` glass drawer.
+
+---
+
+## JARVIS v2 Final Release (`// [JARVIS-V2-FINAL]:`)
+- **Arc-Reactor Amber-Gold & Obsidian Glass Cockpit**:
+  - Permanent top HUD header (`h-14`, `J.A.R.V.I.S. / MARK II • SPATIAL OS`), live status pill (`ONLINE • LISTENING / SPEAKING / STANDBY`), `LOCAL HOST` vs `CLOUD / UNIVERSAL` execution mode badge, and Clear Cards / Mute / Session controls.
+  - Unified ultra-transparent bottom Command Dock with Mic trigger, inline command input (`Ask JARVIS or speak...` + `↵`), ghost-tinted `STOP` kill-switch (`<10ms` + `Esc`), Mute toggle, `VOICE: HI` / `VOICE: EN` switcher, and a bottom-right `HISTORY` drawer with search, `TEXT: EN/HI` toggle, and multi-line composer.
+- **Locked Default Hindi Male Voice + English Screen Text**:
+  - Migrated to `jarvis_voice_lang_v2 = 'hi'` (`hi-IN-MadhurNeural`, `rate: '+2%'`, `pitch: '-4Hz'`, male browser fallback) while keeping `jarvis_text_lang_v2 = 'en'` and `1150ms` auto-silence SpeechRecognition submission.
+- **Universal Cross-Device Actions & PWA ([clientActionService.js](file:///Users/amitrao/Desktop/JARVIS/jarvis/src/services/clientActionService.js) & [manifest.json](file:///Users/amitrao/Desktop/JARVIS/jarvis/public/manifest.json))**:
+  - Browser-native file download + clipboard copy, `.ics` calendar export + Google Calendar link, native `navigator.share`, and `navigator.getBattery()` / network telemetry fallback, paired with standalone PWA manifest support.
+
+---
+
+## JARVIS v2 Phase A: 3-Tier Persistent Memory & 9 Edge-Case Fixes (`// [JARVIS-V2-MEMORY-EDGE]:`)
+- **3-Tier Memory System ([memoryService.js](file:///Users/amitrao/Desktop/JARVIS/jarvis/src/services/memoryService.js), [CornerChatDrawer.jsx](file:///Users/amitrao/Desktop/JARVIS/jarvis/src/component/CornerChatDrawer.jsx), [geminiService.js](file:///Users/amitrao/Desktop/JARVIS/server/services/geminiService.js))**:
+  - **Tier 1 (Rolling Window + Session Summary)**: Keeps the last 8 messages verbatim and summarizes earlier session turns into up to 4 bullets in `jarvis_session_summary_v1`.
+  - **Tier 2 (Persistent User Profile)**: Stores `preference`, `project`, `stack`, and `personal_note` facts in `jarvis_memory_profile_v1` via `"remember that ..."`, `"yaad rakhna ..."`, `"forget ..."`, `"bhool jao ..."`, auto-extraction, and the inspectable `HISTORY | MEMORY` drawer tab.
+  - **Tier 3 (Active Artifact Reference)**: Tracks `lastGeneratedArtifact` (`{ filename, language, content, topic, timestamp }`) so `"save that"`, `"edit that"`, and `"explain line ..."` resolve seamlessly.
+  - **Secret Sanitizer**: `sanitizeMemoryText()` strips `sk-...`, `AIza...`, `eyJ...`, `Bearer ...`, and `password=` credentials before persistence.
+- **Claude/Gemini Conversational Depth**: Injects `<user_memory>`, `<session_summary>`, and `<active_artifact>` into Gemini's system instructions with concise spoken Hindi summaries alongside detailed structured screen breakdowns.
+- **9 Voice, Routing & Spatial UI Hardening Fixes**:
+  - 300ms post-speech cooldown + `onend` watchdog, confidence/noise filter (`< 0.45`), >70% speaker echo rejection, Firefox/unsupported SpeechRecognition graceful input auto-focus, interrogative guard in `localIntentRouter.js`, follow-up artifact resolution, credential sanitization, 3D card viewport clamping + `Recenter` top-header button, guest active session reload persistence, and remote-safe `apiClient.js` URL resolution.
